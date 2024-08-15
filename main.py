@@ -1,54 +1,67 @@
 import csv
 from pptx import Presentation
+import os
 
-# Função para ler o CSV com o caminho definido internamente
-def ler_csv():
-    caminho_csv = "./info_slides.csv"  # Defina o caminho do CSV aqui
+def ler_csv(caminho_csv):
+    # Lê o arquivo CSV e retorna uma lista de músicas com informações de início e fim dos slides.
     musicas = []
     
     with open(caminho_csv, "r", encoding="utf-8") as file:
         csv_reader = csv.DictReader(file)  # Interpreta cada linha do arquivo como um dicionário.
         for row in csv_reader:
-            musicas.append(row)  # Adiciona cada linha à lista de músicas selecionadas.
+            musicas.append(row)  # Adiciona cada linha à lista de músicas.
     return musicas
 
-# Selecionar quais músicas vão ser escolhidas
 def selecionar_musicas(musicas):
-    nomes_validos = [musica['Nome'] for musica in musicas]  # Cria uma lista com os nomes das músicas válidas
+    # Permite ao usuário selecionar músicas a partir da lista e retorna as músicas selecionadas.
+    print("Selecione as músicas que deseja copiar (digite os números separados por vírgula):")
+    for i, musica in enumerate(musicas):
+        print(f"{i + 1}. {musica['Nome']}")
     
-    print("Selecione as músicas que deseja copiar (digite os números ou nomes separados por vírgula):")
-    for i, musica in enumerate(musicas, start=1):
-        print(f"{i}. {musica['Nome']}")
+    selecionadas = input("Digite os números das músicas desejadas:\n")
+    selecionadas = [int(num.strip()) - 1 for num in selecionadas.split(',') if num.strip().isdigit()]
     
-    while True:
-        selecionadas = input("Digite os números ou nomes das músicas desejadas:\n")
-        selecionadas = [sel.strip() for sel in selecionadas.split(',')]
-        
-        # Verifica se os números/nome digitados são válidos
-        validas = []
-        for sel in selecionadas:
-            if sel.isdigit() and 1 <= int(sel) <= len(musicas):
-                validas.append(musicas[int(sel) - 1]['Nome'])
-            elif sel in nomes_validos:
-                validas.append(sel)
-            else:
-                print(f"Entrada inválida: {sel}. Tente novamente.")
-                validas = []
-                break
-        
-        if validas:
-            break
-
-    musicas_selecionadas = [musica for musica in musicas if musica['Nome'] in validas]
+    musicas_selecionadas = [musicas[i] for i in selecionadas if 0 <= i < len(musicas)]
+    
+    if not musicas_selecionadas:
+        print("Nenhuma música válida selecionada.")
     return musicas_selecionadas
 
-# Função principal que une a leitura do CSV e a seleção das músicas
-def main():
-    musicas = ler_csv()  # Chama a função ler_csv sem argumentos
-    musicas_selecionadas = selecionar_musicas(musicas)
-    print("Músicas selecionadas:")
-    for musica in musicas_selecionadas:
-        print(musica)
+def selecionar_intervalo_slides(prs_geral, inicio, fim):
+    # Seleciona e retorna os slides do intervalo especificado do arquivo PPT principal.
+    slides_selecionados = []
+    for i in range(inicio - 1, fim):  # Subtrai 1 de 'inicio' porque os índices de slides começam em 0
+        slides_selecionados.append(prs_geral.slides[i])
+    return slides_selecionados
 
+def main():
+    caminho_ppt_geral = "./letras_músicas.pptx"  # Caminho do PPT principal
+    while True:
+        caminho = input("Digite o nome da apresentação a ser criada (sem extensão): ").strip()
+        if not caminho:
+            print("Nome inválido. O nome não pode ser vazio.")
+            continue
+        
+        # Adiciona a extensão .pptx ao nome do arquivo
+        caminho_ppt_novo = f"./{caminho}.pptx"
+        
+        if os.path.exists(caminho_ppt_novo):
+            resposta = input(f"O arquivo '{caminho_ppt_novo}' já existe. Deseja sobrescrevê-lo? (s/n): ").strip().lower()
+            if resposta != 's':
+                print("Operação cancelada. Tente novamente com um nome diferente.")
+                continue
+        
+        print(f"Arquivo a ser criado: {caminho_ppt_novo}")
+        return caminho_ppt_geral, caminho_ppt_novo
+
+    # Ler e selecionar músicas
+    caminho_csv = "./info_slides.csv"    # Caminho do arquivo CSV
+    musicas = ler_csv(caminho_csv)  
+    musicas_selecionadas = selecionar_musicas(musicas)
+    
+    # Abrir PPT principal e criar um novo
+    prs_geral = Presentation(caminho_ppt_geral)  # Abre o arquivo PPT principal e cria o objeto Presentation
+    prs_novo = Presentation()  # Cria um novo arquivo PPT
+    
 if __name__ == "__main__":
     main()
