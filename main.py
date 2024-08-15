@@ -34,8 +34,42 @@ def selecionar_intervalo_slides(prs_geral, inicio, fim):
         slides_selecionados.append(prs_geral.slides[i])
     return slides_selecionados
 
-def main():
+def copiar_slide_completo(slide_origem, slide_destino):
+    # Copia todos os shapes de um slide de origem para um slide de destino.
+    for shape in slide_origem.shapes:
+        if shape.has_text_frame:
+            # Copiar caixa de texto
+            textbox = shape.text_frame
+            new_shape = slide_destino.shapes.add_textbox(
+                shape.left, shape.top, shape.width, shape.height
+            )
+            new_text_frame = new_shape.text_frame
+            for paragraph in textbox.paragraphs:
+                new_paragraph = new_text_frame.add_paragraph()
+                new_paragraph.text = paragraph.text
+                new_paragraph.font.size = paragraph.font.size
+        elif shape.shape_type == 13:  # Tipo para imagens
+            # Copiar imagens
+            image_stream = shape.image.blob
+            slide_destino.shapes.add_picture(
+                image_stream, shape.left, shape.top, shape.width, shape.height
+            )
+        # Adicione aqui a lógica para copiar outros tipos de shapes, se necessário.
+
+def copiar_slides_para_novo_ppt(prs_novo, slides_selecionados):
+    # Copia uma lista de slides selecionados para o novo arquivo PPT.
+    for slide in slides_selecionados:
+        slide_novo = prs_novo.slides.add_slide(prs_novo.slide_layouts[5])  # Layout em branco
+        copiar_slide_completo(slide, slide_novo)
+
+def salvar_apresentacao(prs_novo, caminho_ppt_novo):
+    # Salva o novo arquivo PPT no caminho especificado.
+    prs_novo.save(caminho_ppt_novo)
+
+def obter_caminho_ppt_novo():
+    # Solicita ao usuário o nome da apresentação a ser criada e valida o nome do arquivo.
     caminho_ppt_geral = "./letras_músicas.pptx"  # Caminho do PPT principal
+    
     while True:
         caminho = input("Digite o nome da apresentação a ser criada (sem extensão): ").strip()
         if not caminho:
@@ -54,14 +88,32 @@ def main():
         print(f"Arquivo a ser criado: {caminho_ppt_novo}")
         return caminho_ppt_geral, caminho_ppt_novo
 
+def main():
+    caminho_ppt_geral, caminho_ppt_novo = obter_caminho_ppt_novo()
+    caminho_csv = "./info_slides.csv"  # Caminho do arquivo CSV
+    
     # Ler e selecionar músicas
-    caminho_csv = "./info_slides.csv"    # Caminho do arquivo CSV
-    musicas = ler_csv(caminho_csv)  
+    musicas = ler_csv(caminho_csv)
     musicas_selecionadas = selecionar_musicas(musicas)
     
+    print(f"Selecionou as músicas: {', '.join(musica['Nome'] for musica in musicas_selecionadas)}")
+
     # Abrir PPT principal e criar um novo
+    print("Abrindo o arquivo PPT principal...")
     prs_geral = Presentation(caminho_ppt_geral)  # Abre o arquivo PPT principal e cria o objeto Presentation
     prs_novo = Presentation()  # Cria um novo arquivo PPT
     
+    # Copiar slides das músicas selecionadas
+    print("Copiando slides para o novo arquivo...")
+    for musica in musicas_selecionadas:
+        slide_inicio = int(musica['Inicio'])
+        slide_fim = int(musica['Fim'])
+        slides_selecionados = selecionar_intervalo_slides(prs_geral, slide_inicio, slide_fim)  # Usa o objeto prs_geral para obter slides
+        copiar_slides_para_novo_ppt(prs_novo, slides_selecionados)
+    
+    # Salvar o novo arquivo PPT
+    salvar_apresentacao(prs_novo, caminho_ppt_novo)
+    print(f"Apresentação salva com sucesso em {caminho_ppt_novo}")
+
 if __name__ == "__main__":
     main()
