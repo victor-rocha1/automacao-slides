@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <?!= include('ui/_estilos'); ?>
+  <style>
+    .secao { margin-bottom: 18px; }
+    .secao h3 { font-size: 14px; margin: 0 0 8px; }
+    .modelo { border: 1px solid var(--cor-borda); border-radius: var(--raio); padding: 10px 12px; margin-bottom: 10px; }
+    .modelo .linha { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+    .modelo .linha label.campo { flex: 1; min-width: 200px; }
+    table.parametros { width: 100%; border-collapse: collapse; }
+    table.parametros td { border-bottom: 1px solid #f1f3f4; padding: 5px 6px; vertical-align: middle; }
+    table.parametros td.chave { font-family: Consolas, monospace; font-size: 12px; white-space: nowrap; }
+    table.parametros td.desc { color: var(--cor-suave); font-size: 12px; }
+    table.parametros input[type=number] { width: 90px; }
+    table.parametros input[type=text] { width: 120px; }
+    table.parametros tr.grupo td { background: var(--cor-fundo); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="painel ativo" id="painel-config">
+      <div class="corpo" id="corpo"><div class="carregando">Carregando…</div></div>
+      <footer>
+        <span class="info">Alterações valem para as próximas apresentações.</span>
+        <button class="botao" id="btn-fechar">Fechar</button>
+        <button class="botao primario" id="btn-salvar">Salvar</button>
+      </footer>
+    </section>
+  </main>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script>var DADOS = <?!= dadosJson ?>;</script>
+  <?!= include('ui/_cliente'); ?>
+  <script>
+  (function () {
+    'use strict';
+    var h = App.h, $ = App.$;
+    var dados = null;
+    var controlesParam = {};
+    var controlesModelo = {};
+
+    var NOMES = { louvor: 'Noite de Louvor', missa: 'Missa', geral: 'Geral' };
+
+    function blocoModelo(tipo) {
+      var reg = dados.modelos.filter(function (m) { return m.tipo === tipo; })[0] || { tipo: tipo, templateId: '', pastaDestinoId: '', marcador: '' };
+      var c = {
+        templateId: h('input', { type: 'text', value: reg.templateId, placeholder: 'ID ou link da apresentação' }),
+        pastaDestinoId: h('input', { type: 'text', value: reg.pastaDestinoId, placeholder: 'Vazio = Meu Drive › Apresentações geradas' }),
+        marcador: h('input', { type: 'text', value: reg.marcador, placeholder: tipo === 'louvor' ? '{{LETRA}}' : '(não usado)' })
+      };
+      controlesModelo[tipo] = c;
+      var relatorio = h('div');
+      var validar = h('button', { class: 'botao', onclick: function () {
+        validar.disabled = true;
+        App.limpar(relatorio).appendChild(h('div', { class: 'aviso info', text: 'Salvando e abrindo o modelo (somente leitura)…' }));
+        App.chamar('apiConfigSalvar', { modelos: [lerModelo(tipo)] })
+          .then(function () { return App.chamar('apiValidarModelo', tipo); })
+          .then(function (r) {
+            App.limpar(relatorio);
+            relatorio.appendChild(h('div', { class: r.ok ? 'aviso ok' : 'aviso alerta' },
+              h('strong', { text: r.nome }), ' ',
+              h('a', { href: r.url, target: '_blank', rel: 'noopener', text: 'abrir' }),
+              r.detalhes.map(function (d) { return h('div', { text: '• ' + d }); }),
+              r.avisos.map(function (a) { return h('div', { text: '⚠ ' + a }); })));
+          })
+          .catch(function (e) { App.limpar(relatorio).appendChild(h('div', { class: 'aviso erro', text: e.message })); })
+          .then(function () { validar.disabled = false; });
+      } }, 'Validar modelo');
+      return h('div', { class: 'modelo' },
+        h('strong', { text: 'Modelo — ' + NOMES[tipo] }),
+        h('div', { class: 'linha' },
+          h('label', { class: 'campo' }, 'Apresentação-modelo (template_id)', c.templateId),
+          h('label', { class: 'campo' }, 'Pasta de destino (pasta_destino_id)', c.pastaDestinoId)),
+        h('div', { class: 'linha' },
+          tipo === 'louvor' ? h('label', { class: 'campo', style: { maxWidth: '260px' } }, 'Marcador da caixa da letra', c.marcador) : null,
+          validar),
+        relatorio);
+    }
+
+    function lerModelo(tipo) {
+      var c = controlesModelo[tipo];
+      return { tipo: tipo, templateId: c.templateId.value, pastaDestinoId: c.pastaDestinoId.value, marcador: c.marcador.value };
+    }
+
+    function render() {
+      var corpo = App.limpar($('corpo'));
+      corpo.appendChild(h('div', { class: 'secao' }, h('h3', { text: 'Modelos' }), blocoModelo('louvor'), blocoModelo('missa')));
+      var tabela = h('table', { class: 'parametros' });
+      var grupoAtual = null;
+      dados.parametros.forEach(function (p) {
+        var grupo = p.chave.split('.')[0];
+        if (grupo !== grupoAtual) {
+          grupoAtual = grupo;
+          tabela.appendChild(h('tr', { class: 'grupo' }, h('td', { colspan: '3', text: NOMES[grupo] || grupo })));
+        }
+        var controle;
+        if (p.tipo === 'boolean') controle = h('input', { type: 'checkbox', checked: !!p.valor });
+        else if (p.tipo === 'number') controle = h('input', { type: 'number', step: 'any', value: String(p.valor) });
+        else controle = h('input', { type: 'text', value: p.valor });
+        controlesParam[p.chave] = { controle: controle, tipo: p.tipo };
+        tabela.appendChild(h('tr', null,
+          h('td', { class: 'chave', text: p.chave.split('.').slice(1).join('.') }),
+          h('td', null, controle),
+          h('td', { class: 'desc', text: p.descricao + ' (padrão: ' + p.padrao + ')' })));
+      });
+      corpo.appendChild(h('div', { class: 'secao' }, h('h3', { text: 'Formatação e divisão' }), tabela));
+    }
+
+    function salvarTudo() {
+      var parametros = {};
+      Object.keys(controlesParam).forEach(function (k) {
+        var c = controlesParam[k];
+        parametros[k] = c.tipo === 'boolean' ? c.controle.checked : c.controle.value;
+      });
+      $('btn-salvar').disabled = true;
+      App.chamar('apiConfigSalvar', { parametros: parametros, modelos: [lerModelo('louvor'), lerModelo('missa')] })
+        .then(function (d) { dados = d; render(); App.toast('Configurações salvas.'); })
+        .catch(function (e) { App.toast(e.message); })
+        .then(function () { $('btn-salvar').disabled = false; });
+    }
+
+    $('btn-fechar').addEventListener('click', function () { google.script.host.close(); });
+    $('btn-salvar').addEventListener('click', salvarTudo);
+    App.chamar('apiConfigObter').then(function (d) { dados = d; render(); })
+      .catch(function (e) { App.limpar($('corpo')).appendChild(h('div', { class: 'aviso erro', text: e.message })); });
+  })();
+  </script>
+</body>
+</html>

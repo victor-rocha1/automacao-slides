@@ -1,0 +1,468 @@
+<script>
+/**
+ * Cliente compartilhado pelas janelas: chamadas à API (Promise sobre
+ * google.script.run), estado em sessionStorage, painéis, progresso da geração
+ * em lotes, cartões de pré-visualização e o painel de cadastro inline.
+ * Todo texto vindo da biblioteca é inserido com textContent (nunca innerHTML).
+ */
+var App = (function () {
+  'use strict';
+
+  function chamar(nome) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (resolver, rejeitar) {
+      var executor = google.script.run
+        .withSuccessHandler(function (r) {
+          if (r && r.ok) resolver(r.dados);
+          else rejeitar(new Error(r && r.erro ? r.erro : 'Sem resposta do servidor.'));
+        })
+        .withFailureHandler(function (e) {
+          rejeitar(new Error(e && e.message ? e.message : String(e)));
+        });
+      executor[nome].apply(executor, args);
+    });
+  }
+
+  /** Cria elementos: h('div', { class: 'x', onclick: fn }, 'texto', filho...) */
+  function h(tag, props) {
+    var el = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (k) {
+      var v = props[k];
+      if (v === null || v === undefined || v === false) return;
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+      else if (k.indexOf('on') === 0) el.addEventListener(k.slice(2), v);
+      else if (k === 'value') el.value = v;
+      else if (k === 'checked' || k === 'disabled' || k === 'selected') el[k] = !!v;
+      else el.setAttribute(k, v === true ? '' : v);
+    });
+    for (var i = 2; i < arguments.length; i++) anexar(el, arguments[i]);
+    return el;
+  }
+
+  function anexar(el, filho) {
+    if (filho === null || filho === undefined || filho === false) return;
+    if (Array.isArray(filho)) { filho.forEach(function (f) { anexar(el, f); }); return; }
+    el.appendChild(typeof filho === 'string' || typeof filho === 'number' ? document.createTextNode(String(filho)) : filho);
+  }
+
+  function $(id) { return document.getElementById(id); }
+
+  function limpar(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
+
+  /** Mesma chave de busca do servidor: sem acentos, minúsculas, sem pontuação. */
+  function chave(s) {
+    return String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '')
+      .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  function hojeIso() {
+    var d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function dataBr(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    return m ? m[3] + '/' + m[2] + '/' + m[1] : '';
+  }
+
+  function salvarEstado(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* modo privado */ } }
+  function lerEstado(k) { try { return JSON.parse(sessionStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+  function removerEstado(k) { try { sessionStorage.removeItem(k); } catch (e) { /* ignorado */ } }
+
+  var temporizadorToast = null;
+  function toast(msg) {
+    var t = $('toast');
+    if (!t) { t = h('div', { id: 'toast' }); document.body.appendChild(t); }
+    t.textContent = msg;
+    t.classList.add('visivel');
+    clearTimeout(temporizadorToast);
+    temporizadorToast = setTimeout(function () { t.classList.remove('visivel'); }, 3500);
+  }
+
+  function mostrarPainel(id) {
+    Array.prototype.forEach.call(document.querySelectorAll('.painel'), function (p) {
+      p.classList.toggle('ativo', p.id === id);
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Progresso da geração em lotes
+  // ------------------------------------------------------------------
+
+  var Progresso = (function () {
+    var sob = null, titulo, barra, estado, acoes;
+    function montar() {
+      if (sob) return;
+      titulo = h('h3');
+      barra = h('div');
+      estado = h('div', { class: 'estado' });
+      acoes = h('div', { class: 'acoes' });
+      sob = h('div', { class: 'sobreposicao', role: 'dialog', 'aria-modal': 'true' },
+        h('div', { class: 'caixa-progresso' }, titulo, h('div', { class: 'barra' }, barra), estado, acoes));
+      document.body.appendChild(sob);
+    }
+    function abrir(texto) {
+      montar();
+      titulo.textContent = texto;
+      barra.style.width = '0';
+      barra.style.background = '';
+      estado.textContent = 'Copiando o modelo…';
+      limpar(acoes);
+      sob.classList.add('ativa');
+    }
+    function atualizar(feitos, total, texto) {
+      barra.style.width = (total ? Math.round(feitos / total * 100) : 100) + '%';
+      estado.textContent = (total ? feitos + ' de ' + total + ' — ' : '') + (texto || '');
+    }
+    /** Mostra o erro e espera a escolha: 'continuar' | 'cancelar' | 'fechar'. */
+    function erro(mensagem, podeContinuar) {
+      montar();
+      barra.style.background = 'var(--cor-erro)';
+      estado.textContent = mensagem;
+      limpar(acoes);
+      return new Promise(function (resolver) {
+        if (podeContinuar) {
+          acoes.appendChild(h('button', { class: 'botao perigo', onclick: function () { resolver('cancelar'); } },
+            'Cancelar e apagar a cópia'));
+          acoes.appendChild(h('button', { class: 'botao primario', onclick: function () {
+            barra.style.background = ''; limpar(acoes); resolver('continuar');
+          } }, 'Tentar continuar'));
+        } else {
+          acoes.appendChild(h('button', { class: 'botao primario', onclick: function () { fechar(); resolver('fechar'); } }, 'Fechar'));
+        }
+      });
+    }
+    function fechar() { if (sob) sob.classList.remove('ativa'); }
+    return { abrir: abrir, atualizar: atualizar, erro: erro, fechar: fechar };
+  })();
+
+  /**
+   * Coordena iniciar → lotes → finalizar. Cada chamada fica bem abaixo do
+   * limite de 6 minutos do Apps Script. Em falha, o usuário escolhe continuar
+   * (o servidor retoma da tarefa que falhou) ou cancelar (a cópia vai à lixeira).
+   * @return {Promise<Object|null>} resultado de finalizar, ou null se cancelado
+   */
+  async function gerarEmLotes(opcoes) {
+    var prefixo = opcoes.prefixo;
+    Progresso.abrir(opcoes.titulo);
+    var ini;
+    try {
+      ini = await chamar(prefixo + 'Iniciar', opcoes.pedido);
+    } catch (e) {
+      await Progresso.erro(e.message, false);
+      return null;
+    }
+    var estado = ini;
+    for (;;) {
+      try {
+        while (!estado.concluido) {
+          Progresso.atualizar(estado.feitos, estado.total, estado.atual ? 'Gerando: ' + estado.atual : '');
+          estado = await chamar(prefixo + 'Lote', ini.trabalhoId, ini.porLote);
+        }
+        Progresso.atualizar(estado.total, estado.total, 'Conferindo e registrando…');
+        var fim = await chamar(prefixo + 'Finalizar', ini.trabalhoId);
+        Progresso.fechar();
+        return fim;
+      } catch (e) {
+        var escolha = await Progresso.erro(e.message, true);
+        if (escolha === 'continuar') continue;
+        Progresso.atualizar(0, 0, 'Apagando a cópia parcial…');
+        try { await chamar(prefixo + 'Cancelar', ini.trabalhoId); } catch (x) { /* já removida */ }
+        Progresso.fechar();
+        toast('Geração cancelada. A cópia parcial foi enviada à lixeira.');
+        return null;
+      }
+    }
+  }
+
+  return {
+    chamar: chamar, h: h, $: $, limpar: limpar, chave: chave, hojeIso: hojeIso, dataBr: dataBr,
+    salvarEstado: salvarEstado, lerEstado: lerEstado, removerEstado: removerEstado,
+    toast: toast, mostrarPainel: mostrarPainel, Progresso: Progresso, gerarEmLotes: gerarEmLotes
+  };
+})();
+
+/**
+ * Previa — cartões na escala da caixa do modelo (fonte, largura e altura reais).
+ */
+var Previa = (function () {
+  'use strict';
+  var h = App.h;
+
+  function escala(perfil, largura) { return largura / (perfil.larguraCaixaPt || 1084); }
+
+  /**
+   * @param {{texto:string, tamanho?:number, linhasVisuais?:number, alerta?:string}} slide
+   * @param {Object} perfil { larguraCaixaPt, alturaCaixaPt, tamanhoPadrao, fonte }
+   * @param {{tema?:string, largura?:number, editavel?:boolean, oninput?:Function, rodape?:Node}} opcoes
+   */
+  function cartao(slide, perfil, opcoes) {
+    opcoes = opcoes || {};
+    var largura = opcoes.largura || 240;
+    var e = escala(perfil, largura);
+    var tamanho = slide.tamanho || perfil.tamanhoPadrao;
+    var estiloTexto = {
+      fontSize: (tamanho * e).toFixed(2) + 'px',
+      fontFamily: (perfil.fonte || 'Verdana') + ', Verdana, sans-serif',
+      padding: (7.2 * e).toFixed(2) + 'px'
+    };
+    var texto = opcoes.editavel
+      ? h('textarea', { class: 'texto', style: estiloTexto, value: slide.texto, oninput: opcoes.oninput,
+        'aria-label': 'Texto do slide' })
+      : h('div', { class: 'texto', style: estiloTexto, text: slide.texto });
+    var classes = ['cartao', opcoes.tema === 'missa' ? 'missa' : 'louvor'];
+    if (slide.alerta) classes.push('excede');
+    else if (tamanho < perfil.tamanhoPadrao) classes.push('reduzido');
+    return h('div', { class: classes.join(' '), title: slide.alerta || '' },
+      h('div', { class: 'tela', style: { width: largura + 'px', height: Math.round((perfil.alturaCaixaPt || 492) * e) + 'px' } }, texto),
+      opcoes.rodape || h('div', { class: 'rodape-cartao' },
+        (slide.linhasVisuais ? slide.linhasVisuais + ' linha(s) · ' : '') + tamanho + ' pt' + (slide.alerta ? ' · ⚠ ' + slide.alerta : '')));
+  }
+
+  return { cartao: cartao };
+})();
+
+/**
+ * Cadastro — painel interno (mesma janela): título, artista, categoria, letra,
+ * divisão sugerida editável e gravação com verificação de duplicidade.
+ * O rascunho fica no sessionStorage; a seleção da janela nunca é perdida.
+ */
+var Cadastro = (function () {
+  'use strict';
+  var h = App.h;
+  var CHAVE_RASCUNHO = 'cadastro.rascunho';
+  var cfg = null;
+  var r = null;           // rascunho: { titulo, artista, categoria, letra, blocos }
+  var perfil = null;
+  var medicoes = [];
+  var temporizador = null;
+  var el = {};
+
+  function guardar() { App.salvarEstado(CHAVE_RASCUNHO, r); }
+
+  /**
+   * @param {{container:HTMLElement, titulo?:string, categoria?:string, categorias:string[],
+   *          tipoPerfil:'louvor'|'missa', textoSalvar?:string, aoSalvar:Function, aoCancelar:Function}} opcoes
+   */
+  function abrir(opcoes) {
+    cfg = opcoes;
+    var salvo = App.lerEstado(CHAVE_RASCUNHO);
+    r = salvo && salvo.tipoPerfil === opcoes.tipoPerfil && (salvo.letra || salvo.titulo)
+      ? salvo : { titulo: '', artista: '', categoria: '', letra: '', blocos: [], tipoPerfil: opcoes.tipoPerfil };
+    if (opcoes.titulo && !r.titulo) r.titulo = opcoes.titulo;
+    if (opcoes.categoria) r.categoria = opcoes.categoria;
+    r.confirmarMesmaLetra = false;
+    perfil = null;
+    medicoes = [];
+    montar();
+    if (r.blocos.length) medir();
+    setTimeout(function () { (r.titulo ? el.letra : el.titulo).focus(); }, 50);
+  }
+
+  function montar() {
+    var c = App.limpar(cfg.container);
+    el.titulo = h('input', { type: 'text', value: r.titulo, maxlength: 200, oninput: function () { r.titulo = this.value; guardar(); },
+      onchange: verificarDuplicidade });
+    el.artista = h('input', { type: 'text', value: r.artista, oninput: function () { r.artista = this.value; guardar(); },
+      onchange: verificarDuplicidade });
+    el.categoria = h('select', { onchange: function () { r.categoria = this.value; guardar(); } },
+      h('option', { value: '', text: 'Escolha…' }),
+      cfg.categorias.map(function (cat) { return h('option', { value: cat, text: cat, selected: cat === r.categoria }); }));
+    el.dup = h('div', { class: 'aviso' });
+    el.letra = h('textarea', { value: r.letra, placeholder: 'Cole a letra completa aqui.\n\nEstrofes separadas por linha em branco. ' +
+      'Rótulos como [Refrão] ou "Ponte:" são reconhecidos e não aparecem nos slides.',
+      oninput: function () { r.letra = this.value; guardar(); } });
+    el.avisos = h('div');
+    el.resumo = h('span', { class: 'tipo' });
+    el.cartoes = h('div', { class: 'cartoes' });
+    el.salvar = h('button', { class: 'botao primario', onclick: salvar }, cfg.textoSalvar || 'Salvar e adicionar à seleção');
+
+    var corpo = h('div', { class: 'corpo' },
+      h('div', { class: 'cadastro' },
+        h('div', { class: 'form' },
+          h('label', { class: 'campo' }, 'Título', el.titulo),
+          h('div', { class: 'linha' },
+            h('label', { class: 'campo' }, 'Artista / ministério', el.artista),
+            h('label', { class: 'campo' }, 'Categoria', el.categoria)),
+          el.dup,
+          h('label', { class: 'campo', style: { flex: '1', minHeight: '0' } }, 'Letra', el.letra),
+          h('button', { class: 'botao', onclick: processar }, 'Processar letra →')),
+        h('div', { class: 'cartoes-area' },
+          h('h3', { style: { margin: '0 0 6px', fontSize: '13px' } }, 'Divisão em slides ', el.resumo),
+          el.avisos, el.cartoes)));
+    var rodape = h('footer', null,
+      h('span', { class: 'info', text: 'Revise a divisão: edite o texto dos cartões, divida, junte ou mova linhas.' }),
+      h('button', { class: 'botao', onclick: cancelar }, 'Cancelar'),
+      el.salvar);
+    c.appendChild(corpo);
+    c.appendChild(rodape);
+    desenharCartoes();
+  }
+
+  function verificarDuplicidade() {
+    if (!r.titulo.trim()) { el.dup.textContent = ''; return; }
+    App.chamar('apiVerificarDuplicidade', { titulo: r.titulo, artista: r.artista }).then(function (d) {
+      el.dup.className = 'aviso';
+      if (d.exata) {
+        el.dup.className = 'aviso erro';
+        el.dup.textContent = 'Já existe "' + d.exata.titulo + '"' + (d.exata.artista ? ' (' + d.exata.artista + ')' : '') + ' na biblioteca.';
+      } else if (d.parecidas.length) {
+        el.dup.className = 'aviso alerta';
+        el.dup.textContent = 'Parecida com: ' + d.parecidas.map(function (m) { return m.titulo + (m.artista ? ' (' + m.artista + ')' : ''); }).join('; ') + '.';
+      } else {
+        el.dup.className = 'aviso ok';
+        el.dup.textContent = 'Título livre.';
+      }
+    }).catch(function () { el.dup.textContent = ''; });
+  }
+
+  function processar() {
+    if (!r.letra.trim()) { App.toast('Cole a letra antes de processar.'); return; }
+    el.resumo.textContent = 'processando…';
+    App.chamar('apiProcessarLetra', r.letra, cfg.tipoPerfil).then(function (d) {
+      perfil = d.perfil;
+      r.blocos = d.slides.map(function (s) { return s.texto; });
+      medicoes = d.slides;
+      guardar();
+      desenharAvisos(d.avisos);
+      desenharCartoes();
+    }).catch(function (e) { el.resumo.textContent = ''; App.toast(e.message); });
+  }
+
+  function desenharAvisos(avisos) {
+    App.limpar(el.avisos);
+    (avisos || []).forEach(function (a) { el.avisos.appendChild(h('div', { class: 'aviso alerta', text: a })); });
+  }
+
+  function agendarMedicao() {
+    clearTimeout(temporizador);
+    temporizador = setTimeout(medir, 600);
+  }
+
+  function medir() {
+    var blocos = r.blocos.slice();
+    App.chamar('apiMedirBlocos', blocos, cfg.tipoPerfil).then(function (d) {
+      medicoes = d.medicoes;
+      if (!perfil) { perfil = d.perfil; desenharCartoes(); return; }
+      atualizarSelos();
+    }).catch(function () { /* medição é só informativa */ });
+  }
+
+  function mover(i, operacao) {
+    var b = r.blocos;
+    var linhas = b[i].split('\n');
+    if (operacao === 'subir' && i > 0) {
+      b[i - 1] = b[i - 1] + '\n' + linhas.shift();
+      b[i] = linhas.join('\n');
+    } else if (operacao === 'descer' && i < b.length - 1) {
+      b[i + 1] = linhas.pop() + '\n' + b[i + 1];
+      b[i] = linhas.join('\n');
+    } else if (operacao === 'dividir' && linhas.length > 1) {
+      var meio = Math.ceil(linhas.length / 2);
+      b.splice(i, 1, linhas.slice(0, meio).join('\n'), linhas.slice(meio).join('\n'));
+    } else if (operacao === 'juntar' && i < b.length - 1) {
+      b.splice(i, 2, b[i] + '\n' + b[i + 1]);
+    } else if (operacao === 'excluir') {
+      b.splice(i, 1);
+    }
+    r.blocos = b.filter(function (x) { return x.trim() !== ''; });
+    guardar();
+    desenharCartoes();
+    medir();
+  }
+
+  function desenharCartoes() {
+    App.limpar(el.cartoes);
+    if (!r.blocos.length) {
+      el.resumo.textContent = '';
+      el.cartoes.appendChild(h('div', { class: 'carregando', text: 'Clique em "Processar letra" para ver a divisão sugerida.' }));
+      return;
+    }
+    var p = perfil || { larguraCaixaPt: 1084.3, alturaCaixaPt: 491.8, tamanhoPadrao: cfg.tipoPerfil === 'missa' ? 70 : 80, fonte: 'Verdana' };
+    el.resumo.textContent = '(' + r.blocos.length + ' slides)';
+    r.blocos.forEach(function (texto, i) {
+      var m = medicoes[i] || {};
+      var selo = h('span', { class: 'selo' });
+      var acoes = h('span', { class: 'acoes' },
+        h('button', { class: 'botao', title: 'Mover a 1ª linha para o slide anterior', disabled: i === 0, onclick: function () { mover(i, 'subir'); } }, '↑'),
+        h('button', { class: 'botao', title: 'Mover a última linha para o próximo slide', disabled: i === r.blocos.length - 1, onclick: function () { mover(i, 'descer'); } }, '↓'),
+        h('button', { class: 'botao', title: 'Dividir em dois slides', onclick: function () { mover(i, 'dividir'); } }, '✂'),
+        h('button', { class: 'botao', title: 'Juntar com o próximo', disabled: i === r.blocos.length - 1, onclick: function () { mover(i, 'juntar'); } }, '⇣'),
+        h('button', { class: 'botao perigo', title: 'Excluir slide', onclick: function () { mover(i, 'excluir'); } }, '✕'));
+      var c = Previa.cartao({ texto: texto, tamanho: m.tamanho, alerta: m.alerta }, p, {
+        tema: cfg.tipoPerfil, largura: 250, editavel: true,
+        oninput: function () { r.blocos[i] = this.value; guardar(); agendarMedicao(); },
+        rodape: h('div', { class: 'rodape-cartao' }, h('strong', { text: String(i + 1) }), selo, acoes)
+      });
+      c.dataset.indice = i;
+      el.cartoes.appendChild(c);
+    });
+    atualizarSelos();
+  }
+
+  function atualizarSelos() {
+    Array.prototype.forEach.call(el.cartoes.querySelectorAll('.cartao'), function (c) {
+      var m = medicoes[Number(c.dataset.indice)];
+      if (!m) return;
+      var p = perfil || {};
+      c.classList.toggle('excede', !!m.alerta);
+      c.classList.toggle('reduzido', !m.alerta && m.tamanho < p.tamanhoPadrao);
+      var selo = c.querySelector('.selo');
+      selo.textContent = ' ' + m.linhasVisuais + '/' + (m.capacidade || '?') + ' linhas · ' + m.tamanho + ' pt' +
+        (m.alerta ? ' ⚠' : '');
+      c.title = m.alerta || '';
+      var t = c.querySelector('.texto');
+      if (t && perfil) t.style.fontSize = (m.tamanho * 250 / perfil.larguraCaixaPt).toFixed(2) + 'px';
+    });
+  }
+
+  function salvar() {
+    if (!r.titulo.trim()) { App.toast('Informe o título.'); el.titulo.focus(); return; }
+    if (!r.categoria) { App.toast('Escolha a categoria.'); el.categoria.focus(); return; }
+    if (!r.letra.trim() && !r.blocos.length) { App.toast('Cole a letra.'); el.letra.focus(); return; }
+    el.salvar.disabled = true;
+    el.salvar.textContent = 'Salvando…';
+    App.chamar('apiSalvarMusica', {
+      titulo: r.titulo, artista: r.artista, categoria: r.categoria, letra: r.letra,
+      slides: r.blocos, confirmarMesmaLetra: !!r.confirmarMesmaLetra
+    }).then(function (res) {
+      if (res.status === 'criada') {
+        App.removerEstado(CHAVE_RASCUNHO);
+        cfg.aoSalvar(res.musica);
+        return;
+      }
+      restaurarBotao();
+      var existente = res.existente;
+      var usar = h('button', { class: 'botao', onclick: function () { App.removerEstado(CHAVE_RASCUNHO); cfg.aoSalvar(existente); } },
+        'Usar a existente');
+      App.limpar(el.dup);
+      if (res.status === 'duplicada') {
+        el.dup.className = 'aviso erro';
+        el.dup.append('Outra música com este título e artista já está na biblioteca: "' + existente.titulo + '". ', usar);
+      } else {
+        el.dup.className = 'aviso alerta';
+        el.dup.append('A mesma letra já está cadastrada como "' + existente.titulo + '". ', usar, ' ',
+          h('button', { class: 'botao', onclick: function () { r.confirmarMesmaLetra = true; salvar(); } }, 'Salvar mesmo assim'));
+      }
+    }).catch(function (e) {
+      restaurarBotao();
+      el.dup.className = 'aviso erro';
+      el.dup.textContent = 'Não foi possível salvar: ' + e.message + ' O texto foi preservado.';
+    });
+  }
+
+  function restaurarBotao() {
+    el.salvar.disabled = false;
+    el.salvar.textContent = cfg.textoSalvar || 'Salvar e adicionar à seleção';
+  }
+
+  function cancelar() {
+    App.removerEstado(CHAVE_RASCUNHO);
+    cfg.aoCancelar();
+  }
+
+  return { abrir: abrir };
+})();
+</script>

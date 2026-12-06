@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <?!= include('ui/_estilos'); ?>
+</head>
+<body>
+  <header class="topo" id="topo">
+    <div class="titulo-janela" id="titulo-janela">Nova Noite de Louvor</div>
+    <label class="campo">Título da apresentação
+      <input type="text" id="titulo" size="36" maxlength="150">
+    </label>
+    <label class="campo">Data
+      <input type="date" id="data">
+    </label>
+  </header>
+
+  <main>
+    <!-- Painel 1: Seleção -->
+    <section class="painel ativo" id="painel-selecao" aria-label="Seleção de músicas">
+      <div class="corpo" style="padding:0">
+        <div class="colunas">
+          <div class="coluna">
+            <h3>Biblioteca</h3>
+            <div class="filtros">
+              <input type="search" id="busca" placeholder="Pesquisar título ou artista…" aria-label="Pesquisar">
+              <select id="filtro-categoria" aria-label="Categoria"></select>
+            </div>
+            <ul class="lista" id="lista-biblioteca"><li class="vazio">Carregando a biblioteca…</li></ul>
+            <div style="margin-top:6px"><button class="botao link" id="btn-nova">+ Cadastrar nova música</button></div>
+          </div>
+          <div class="coluna">
+            <h3>Selecionadas (<span id="contador">0</span>)
+              <span style="font-weight:normal;color:var(--cor-suave)"> — arraste ⠿ ou use ↑ ↓ para ordenar</span></h3>
+            <ol class="lista selecionadas" id="lista-selecionadas"></ol>
+          </div>
+        </div>
+      </div>
+      <footer>
+        <span class="info" id="info-selecao"></span>
+        <button class="botao" id="btn-cancelar">Cancelar</button>
+        <button class="botao" id="btn-previa">Pré-visualizar</button>
+        <button class="botao primario" id="btn-gerar">Gerar apresentação</button>
+      </footer>
+    </section>
+
+    <!-- Painel 2: Cadastro (na mesma janela, para não perder a seleção) -->
+    <section class="painel" id="painel-cadastro" aria-label="Cadastro de música"></section>
+
+    <!-- Painel 3: Pré-visualização -->
+    <section class="painel" id="painel-previa" aria-label="Pré-visualização">
+      <div class="corpo" id="previa-corpo"></div>
+      <footer>
+        <span class="info" id="info-previa"></span>
+        <button class="botao" id="btn-voltar-previa">← Voltar à seleção</button>
+        <button class="botao primario" id="btn-gerar-previa">Gerar apresentação</button>
+      </footer>
+    </section>
+
+    <!-- Resultado -->
+    <section class="painel" id="painel-resultado" aria-label="Resultado">
+      <div class="corpo" id="resultado-corpo"></div>
+      <footer>
+        <button class="botao" id="btn-nova-apresentacao">Nova apresentação</button>
+        <button class="botao primario" id="btn-fechar">Fechar</button>
+      </footer>
+    </section>
+  </main>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script>var DADOS = <?!= dadosJson ?>;</script>
+  <?!= include('ui/_cliente'); ?>
+  <script>
+  (function () {
+    'use strict';
+    var h = App.h, $ = App.$;
+    var CHAVE = 'louvor.estado';
+    var modoCadastro = DADOS.modo === 'cadastro';
+
+    // Fonte única da verdade da ordem: o array estado.selecao (ids).
+    var estado = App.lerEstado(CHAVE) || { titulo: '', data: App.hojeIso(), selecao: [], busca: '', categoria: '' };
+    var biblioteca = [];
+    var porId = {};
+    var categorias = { louvor: [], missa: [] };
+    var arrastando = null;
+
+    function salvar() { App.salvarEstado(CHAVE, estado); }
+
+    function indexar() {
+      porId = {};
+      biblioteca.forEach(function (m) { porId[m.id] = m; });
+    }
+
+    function adicionarAoIndice(m) {
+      if (!porId[m.id]) { biblioteca.push(m); biblioteca.sort(function (a, b) { return a.titulo.localeCompare(b.titulo, 'pt-BR'); }); }
+      indexar();
+    }
+
+    // ---------------- Seleção ----------------
+
+    function renderBiblioteca() {
+      var ul = App.limpar($('lista-biblioteca'));
+      var termo = App.chave(estado.busca);
+      var lista = biblioteca.filter(function (m) {
+        if (estado.categoria && m.categoria !== estado.categoria) return false;
+        return !termo || App.chave(m.titulo + ' ' + m.artista).indexOf(termo) >= 0;
+      });
+      if (!lista.length) {
+        ul.appendChild(h('li', { class: 'vazio' },
+          h('div', { text: estado.busca ? 'Nenhum resultado para “' + estado.busca + '”.' : 'Nenhuma música nesta categoria.' }),
+          h('button', { class: 'botao', style: { marginTop: '8px' }, onclick: function () { abrirCadastro(estado.busca); } },
+            estado.busca ? '+ Cadastrar “' + estado.busca + '”' : '+ Cadastrar nova música')));
+        return;
+      }
+      lista.forEach(function (m) {
+        var marcado = estado.selecao.indexOf(m.id) >= 0;
+        ul.appendChild(h('li', null,
+          h('label', null,
+            h('input', { type: 'checkbox', checked: marcado, onchange: function () { alternar(m.id); } }),
+            h('span', { class: 'nome', text: m.titulo }),
+            m.artista ? h('span', { class: 'meta', text: m.artista }) : null),
+          h('span', { class: 'etiqueta' + (m.status === 'revisar' ? ' revisar' : ''),
+            title: m.status === 'revisar' ? 'Migrada: revisar a divisão' : '', text: m.categoria || '—' }),
+          h('span', { class: 'meta', text: m.slides + ' sl.' })));
+      });
+    }
+
+    function renderSelecionadas() {
+      var ol = App.limpar($('lista-selecionadas'));
+      $('contador').textContent = estado.selecao.length;
+      var total = estado.selecao.reduce(function (s, id) { return s + (porId[id] ? porId[id].slides : 0); }, 0);
+      $('info-selecao').textContent = estado.selecao.length ? '≈ ' + total + ' slides de letra (antes do ajuste à caixa)' : '';
+      if (!estado.selecao.length) {
+        ol.appendChild(h('li', { class: 'vazio', text: 'Marque as músicas à esquerda. Elas entram aqui no fim da lista, na ordem em que forem marcadas.' }));
+        return;
+      }
+      estado.selecao.forEach(function (id, i) {
+        var m = porId[id] || { titulo: '(música removida)', id: id };
+        var li = h('li', { draggable: 'true' },
+          h('span', { class: 'pos', text: (i + 1) + '.' }),
+          h('span', { class: 'alca', title: 'Arraste para reordenar', 'aria-hidden': 'true', text: '⠿' }),
+          h('span', { class: 'nome', text: m.titulo, style: { flex: '1' } }),
+          h('button', { class: 'botao icone', title: 'Subir', 'aria-label': 'Subir ' + m.titulo, disabled: i === 0, onclick: function () { mover(i, -1); } }, '↑'),
+          h('button', { class: 'botao icone', title: 'Descer', 'aria-label': 'Descer ' + m.titulo, disabled: i === estado.selecao.length - 1, onclick: function () { mover(i, 1); } }, '↓'),
+          h('button', { class: 'botao icone perigo', title: 'Remover', 'aria-label': 'Remover ' + m.titulo, onclick: function () { alternar(id); } }, '✕'));
+        li.addEventListener('dragstart', function (e) { arrastando = i; li.classList.add('arrastando'); e.dataTransfer.effectAllowed = 'move'; });
+        li.addEventListener('dragend', function () { li.classList.remove('arrastando'); arrastando = null; });
+        li.addEventListener('dragover', function (e) { e.preventDefault(); li.classList.add('alvo'); });
+        li.addEventListener('dragleave', function () { li.classList.remove('alvo'); });
+        li.addEventListener('drop', function (e) {
+          e.preventDefault();
+          li.classList.remove('alvo');
+          if (arrastando === null || arrastando === i) return;
+          var item = estado.selecao.splice(arrastando, 1)[0];
+          estado.selecao.splice(i, 0, item);
+          salvar();
+          renderSelecionadas();
+        });
+        ol.appendChild(li);
+      });
+    }
+
+    function renderTudo() { renderBiblioteca(); renderSelecionadas(); }
+
+    function alternar(id) {
+      var i = estado.selecao.indexOf(id);
+      if (i >= 0) estado.selecao.splice(i, 1);
+      else estado.selecao.push(id); // sempre no fim: nunca reordena por título
+      salvar();
+      renderTudo();
+    }
+
+    function mover(i, delta) {
+      var j = i + delta;
+      if (j < 0 || j >= estado.selecao.length) return;
+      var tmp = estado.selecao[i];
+      estado.selecao[i] = estado.selecao[j];
+      estado.selecao[j] = tmp;
+      salvar();
+      renderSelecionadas();
+    }
+
+    function preencherFiltro() {
+      var sel = App.limpar($('filtro-categoria'));
+      sel.appendChild(h('option', { value: '', text: 'Todas as categorias' }));
+      categorias.louvor.concat(categorias.missa).forEach(function (c) {
+        sel.appendChild(h('option', { value: c, text: c, selected: c === estado.categoria }));
+      });
+    }
+
+    function carregar() {
+      App.chamar('apiListarMusicas').then(function (d) {
+        biblioteca = d.musicas;
+        categorias = d.categorias;
+        indexar();
+        var antes = estado.selecao.length;
+        estado.selecao = estado.selecao.filter(function (id) { return porId[id]; });
+        if (estado.selecao.length < antes) App.toast('Algumas músicas selecionadas não existem mais e foram removidas da seleção.');
+        salvar();
+        preencherFiltro();
+        renderTudo();
+        if (modoCadastro) abrirCadastro('');
+      }).catch(function (e) {
+        var ul = App.limpar($('lista-biblioteca'));
+        ul.appendChild(h('li', { class: 'vazio' }, h('div', { class: 'aviso erro', text: e.message }),
+          h('button', { class: 'botao', onclick: carregar }, 'Tentar de novo')));
+      });
+    }
+
+    // ---------------- Cadastro inline ----------------
+
+    function abrirCadastro(tituloInicial) {
+      App.mostrarPainel('painel-cadastro');
+      Cadastro.abrir({
+        container: $('painel-cadastro'),
+        titulo: tituloInicial,
+        categoria: estado.categoria && categorias.louvor.indexOf(estado.categoria) >= 0 ? estado.categoria : '',
+        categorias: categorias.louvor.concat(categorias.missa),
+        tipoPerfil: 'louvor',
+        textoSalvar: modoCadastro ? 'Salvar música' : 'Salvar e adicionar à seleção',
+        aoSalvar: function (m) {
+          adicionarAoIndice(m);
+          if (modoCadastro) {
+            App.toast('Música cadastrada: ' + m.titulo);
+            abrirCadastro('');
+            return;
+          }
+          if (estado.selecao.indexOf(m.id) < 0) estado.selecao.push(m.id);
+          estado.busca = '';
+          $('busca').value = '';
+          salvar();
+          App.mostrarPainel('painel-selecao');
+          renderTudo();
+          App.toast('“' + m.titulo + '” entrou no fim da seleção.');
+        },
+        aoCancelar: function () {
+          if (modoCadastro) google.script.host.close();
+          else App.mostrarPainel('painel-selecao');
+        }
+      });
+    }
+
+    // ---------------- Pré-visualização ----------------
+
+    function previa() {
+      if (!estado.selecao.length) { App.toast('Selecione ao menos uma música.'); return; }
+      App.mostrarPainel('painel-previa');
+      var corpo = App.limpar($('previa-corpo'));
+      corpo.appendChild(h('div', { class: 'carregando', text: 'Calculando a divisão para a caixa do modelo…' }));
+      App.chamar('apiLouvorPrever', estado.selecao.slice()).then(function (d) {
+        App.limpar(corpo);
+        var total = 0;
+        d.musicas.forEach(function (m, i) {
+          total += m.slides.length;
+          corpo.appendChild(h('div', { class: 'grupo-previa' },
+            h('h4', { text: (i + 1) + '. ' + m.titulo + ' — ' + m.slides.length + ' slides' }),
+            h('div', { class: 'cartoes', style: { overflow: 'visible' } },
+              m.slides.map(function (s) { return Previa.cartao(s, d.perfil, { tema: 'louvor', largura: 210 }); }))));
+        });
+        $('info-previa').textContent = total + ' slides de letra · fonte ' + d.perfil.fonte + ' ' + d.perfil.tamanhoPadrao +
+          ' pt (mínimo ' + d.perfil.tamanhoMinimo + ' pt) · até ' + d.perfil.maxLinhas + ' linhas';
+      }).catch(function (e) {
+        App.limpar(corpo).appendChild(h('div', { class: 'aviso erro', text: e.message }));
+      });
+    }
+
+    // ---------------- Geração ----------------
+
+    function gerar() {
+      if (!estado.selecao.length) { App.toast('Selecione ao menos uma música.'); return; }
+      App.gerarEmLotes({
+        prefixo: 'apiLouvor',
+        titulo: 'Gerando a Noite de Louvor',
+        pedido: { titulo: estado.titulo, data: estado.data, musicaIds: estado.selecao.slice() }
+      }).then(function (fim) { if (fim) mostrarResultado(fim); });
+    }
+
+    function mostrarResultado(fim) {
+      var corpo = App.limpar($('resultado-corpo'));
+      corpo.appendChild(h('div', { class: 'resultado' },
+        h('h2', { text: 'Apresentação criada ✔' }),
+        h('p', { text: fim.titulo }),
+        h('p', { text: fim.musicas + ' músicas · ' + fim.slidesLetra + ' slides de letra · ' + fim.slidesTotal + ' slides no total' +
+          (fim.ordemConferida ? ' · ordem conferida' : '') }),
+        h('p', null, h('a', { class: 'botao primario', href: fim.url, target: '_blank', rel: 'noopener', text: 'Abrir apresentação' })),
+        h('p', { class: 'tipo', text: 'O link também foi registrado na aba "Repertorios".' }),
+        fim.avisos && fim.avisos.length
+          ? h('div', null, fim.avisos.map(function (a) { return h('div', { class: 'aviso alerta', text: a }); })) : null));
+      App.mostrarPainel('painel-resultado');
+    }
+
+    // ---------------- Inicialização ----------------
+
+    $('titulo').value = estado.titulo || '';
+    $('titulo').placeholder = 'Noite de Louvor – ' + App.dataBr(estado.data || App.hojeIso());
+    $('data').value = estado.data || App.hojeIso();
+    $('titulo').addEventListener('input', function () { estado.titulo = this.value; salvar(); });
+    $('data').addEventListener('change', function () {
+      estado.data = this.value;
+      $('titulo').placeholder = 'Noite de Louvor – ' + App.dataBr(estado.data);
+      salvar();
+    });
+    $('busca').value = estado.busca || '';
+    $('busca').addEventListener('input', function () { estado.busca = this.value; salvar(); renderBiblioteca(); });
+    $('filtro-categoria').addEventListener('change', function () { estado.categoria = this.value; salvar(); renderBiblioteca(); });
+    $('btn-nova').addEventListener('click', function () { abrirCadastro(estado.busca); });
+    $('btn-cancelar').addEventListener('click', function () { google.script.host.close(); });
+    $('btn-previa').addEventListener('click', previa);
+    $('btn-gerar').addEventListener('click', gerar);
+    $('btn-voltar-previa').addEventListener('click', function () { App.mostrarPainel('painel-selecao'); });
+    $('btn-gerar-previa').addEventListener('click', gerar);
+    $('btn-fechar').addEventListener('click', function () { google.script.host.close(); });
+    $('btn-nova-apresentacao').addEventListener('click', function () {
+      estado.selecao = [];
+      estado.titulo = '';
+      $('titulo').value = '';
+      salvar();
+      renderTudo();
+      App.mostrarPainel('painel-selecao');
+    });
+
+    if (modoCadastro) {
+      $('titulo-janela').textContent = 'Cadastrar música';
+      Array.prototype.forEach.call(document.querySelectorAll('#topo label'), function (l) { l.classList.add('oculto'); });
+    }
+    carregar();
+  })();
+  </script>
+</body>
+</html>

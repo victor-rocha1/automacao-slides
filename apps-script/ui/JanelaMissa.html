@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <?!= include('ui/_estilos'); ?>
+</head>
+<body>
+  <header class="topo">
+    <div class="titulo-janela">Nova Missa</div>
+    <label class="campo">Título da apresentação
+      <input type="text" id="titulo" size="36" maxlength="150">
+    </label>
+    <label class="campo">Data
+      <input type="date" id="data">
+    </label>
+  </header>
+
+  <main>
+    <!-- Formulário: momentos na ordem do modelo -->
+    <section class="painel ativo" id="painel-form" aria-label="Momentos da celebração">
+      <div class="corpo" id="form-corpo"><div class="carregando">Lendo a estrutura do modelo de Missa…</div></div>
+      <footer>
+        <span class="info" id="info-form">Os slides fixos (aviso, índices e Orações Eucarísticas) são preservados.</span>
+        <button class="botao" id="btn-cancelar">Cancelar</button>
+        <button class="botao primario" id="btn-gerar">Gerar Missa</button>
+      </footer>
+    </section>
+
+    <!-- Cadastro inline (mesma janela: nada do formulário se perde) -->
+    <section class="painel" id="painel-cadastro" aria-label="Cadastro de música"></section>
+
+    <!-- Resultado -->
+    <section class="painel" id="painel-resultado" aria-label="Resultado">
+      <div class="corpo" id="resultado-corpo"></div>
+      <footer>
+        <button class="botao" id="btn-nova">Nova Missa</button>
+        <button class="botao primario" id="btn-fechar">Fechar</button>
+      </footer>
+    </section>
+  </main>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script>var DADOS = <?!= dadosJson ?>;</script>
+  <?!= include('ui/_cliente'); ?>
+  <script>
+  (function () {
+    'use strict';
+    var h = App.h, $ = App.$;
+    var CHAVE = 'missa.estado';
+    var estado = App.lerEstado(CHAVE) || { titulo: '', data: App.hojeIso(), momentos: {} };
+    var campos = [];
+    var biblioteca = [];
+    var porId = {};
+    var categoriasMissa = [];
+    var categoriasLouvor = [];
+    var seletorAberto = null; // chave do momento com o seletor aberto
+    var avisosModelo = [];
+
+    var ROTULO_TIPO = {
+      canto: 'canto', canto_multiplo: 'um ou mais cantos', canto_ou_texto: 'canto ou texto',
+      referencia: 'referência bíblica', salmo: 'número e refrão', texto: 'refrão de resposta', prosa: 'título e texto'
+    };
+
+    function salvar() { App.salvarEstado(CHAVE, estado); }
+
+    function entrada(chave) {
+      if (!estado.momentos[chave]) estado.momentos[chave] = {};
+      return estado.momentos[chave];
+    }
+
+    function indexar() {
+      porId = {};
+      biblioteca.forEach(function (m) { porId[m.id] = m; });
+    }
+
+    // ---------------- Seleção de cantos ----------------
+
+    function escolher(campo, id) {
+      var e = entrada(campo.chave);
+      e.musicaIds = e.musicaIds || [];
+      if (campo.multiplo) { if (e.musicaIds.indexOf(id) < 0) e.musicaIds.push(id); }
+      else e.musicaIds = [id];
+      if (campo.tipo === 'canto_ou_texto') e.modo = 'canto';
+      seletorAberto = null;
+      salvar();
+      render();
+    }
+
+    function removerCanto(campo, i) {
+      entrada(campo.chave).musicaIds.splice(i, 1);
+      salvar();
+      render();
+    }
+
+    function moverCanto(campo, i, delta) {
+      var ids = entrada(campo.chave).musicaIds;
+      var j = i + delta;
+      if (j < 0 || j >= ids.length) return;
+      var t = ids[i]; ids[i] = ids[j]; ids[j] = t;
+      salvar();
+      render();
+    }
+
+    function seletor(campo) {
+      var e = entrada(campo.chave);
+      var busca = h('input', { type: 'search', placeholder: 'Pesquisar…', value: e._busca || '', 'aria-label': 'Pesquisar canto' });
+      var todas = h('input', { type: 'checkbox', checked: !!e._todas });
+      var ul = h('ul', { class: 'lista' });
+      function desenhar() {
+        App.limpar(ul);
+        var termo = App.chave(busca.value);
+        var lista = biblioteca.filter(function (m) {
+          if (!todas.checked && campo.categoria && m.categoria !== campo.categoria) return false;
+          return !termo || App.chave(m.titulo + ' ' + m.artista).indexOf(termo) >= 0;
+        });
+        if (!lista.length) {
+          ul.appendChild(h('li', { class: 'vazio' },
+            h('div', { text: 'Nenhum canto encontrado' + (todas.checked ? '' : ' na categoria "' + campo.categoria + '"') + '.' }),
+            h('button', { class: 'botao', style: { marginTop: '6px' }, onclick: function () { abrirCadastro(campo, busca.value); } },
+              '+ Cadastrar ' + (busca.value ? '“' + busca.value + '”' : 'novo canto'))));
+          return;
+        }
+        lista.forEach(function (m) {
+          ul.appendChild(h('li', { tabindex: '0', onclick: function () { escolher(campo, m.id); },
+            onkeydown: function (ev) { if (ev.key === 'Enter') escolher(campo, m.id); } },
+            h('span', { class: 'nome', text: m.titulo }),
+            h('span', { class: 'meta', text: (m.artista ? m.artista + ' · ' : '') + m.categoria + ' · ' + m.slides + ' sl.' })));
+        });
+      }
+      busca.addEventListener('input', function () { e._busca = this.value; desenhar(); });
+      todas.addEventListener('change', function () { e._todas = this.checked; desenhar(); });
+      desenhar();
+      setTimeout(function () { busca.focus(); }, 30);
+      return h('div', { class: 'seletor' },
+        h('div', { class: 'filtros' }, busca,
+          h('label', { style: { display: 'flex', gap: '4px', alignItems: 'center', whiteSpace: 'nowrap' } }, todas, 'Todas as categorias'),
+          h('button', { class: 'botao', onclick: function () { seletorAberto = null; render(); } }, 'Fechar')),
+        ul);
+    }
+
+    function blocoCantos(campo) {
+      var e = entrada(campo.chave);
+      var ids = (e.musicaIds || []).filter(function (id) { return porId[id]; });
+      e.musicaIds = ids;
+      var chips = h('div', { class: 'chips' }, ids.map(function (id, i) {
+        var m = porId[id];
+        return h('div', { class: 'chip' },
+          campo.multiplo ? h('span', { class: 'pos', text: (i + 1) + '.' }) : null,
+          h('span', { class: 'nome', text: m.titulo + (m.artista ? ' — ' + m.artista : '') }),
+          h('span', { class: 'meta', text: m.slides + ' sl.' }),
+          campo.multiplo ? h('button', { class: 'botao icone', title: 'Subir', disabled: i === 0, onclick: function () { moverCanto(campo, i, -1); } }, '↑') : null,
+          campo.multiplo ? h('button', { class: 'botao icone', title: 'Descer', disabled: i === ids.length - 1, onclick: function () { moverCanto(campo, i, 1); } }, '↓') : null,
+          h('button', { class: 'botao icone perigo', title: 'Remover', onclick: function () { removerCanto(campo, i); } }, '✕'));
+      }));
+      var podeAdicionar = campo.multiplo || !ids.length;
+      return h('div', null, chips,
+        h('div', { class: 'linha' },
+          h('button', { class: 'botao', onclick: function () { seletorAberto = seletorAberto === campo.chave ? null : campo.chave; render(); } },
+            podeAdicionar ? (campo.multiplo && ids.length ? '+ Adicionar outro canto' : 'Escolher canto…') : 'Trocar canto…'),
+          h('button', { class: 'botao link', onclick: function () { abrirCadastro(campo, ''); } }, '+ Cadastrar novo')),
+        seletorAberto === campo.chave ? seletor(campo) : null);
+    }
+
+    function inputTexto(campo, nome, rotulo, placeholder, multilinha) {
+      var e = entrada(campo.chave);
+      var props = { value: e[nome] || '', placeholder: placeholder || '',
+        oninput: function () { e[nome] = this.value; salvar(); } };
+      var controle = multilinha ? h('textarea', Object.assign({ rows: 6 }, props)) : h('input', Object.assign({ type: 'text' }, props));
+      return h('label', { class: 'campo' }, rotulo, controle);
+    }
+
+    function cartaoMomento(campo) {
+      var e = entrada(campo.chave);
+      var corpo;
+      switch (campo.tipo) {
+        case 'canto':
+        case 'canto_multiplo':
+          corpo = blocoCantos(campo);
+          break;
+        case 'canto_ou_texto':
+          var modo = e.modo || 'canto';
+          var radios = h('div', { class: 'linha', style: { marginBottom: '6px' } },
+            ['canto', 'texto'].map(function (v) {
+              return h('label', { style: { display: 'flex', gap: '4px', alignItems: 'center' } },
+                h('input', { type: 'radio', name: 'modo-' + campo.chave, checked: modo === v,
+                  onchange: function () { e.modo = v; salvar(); render(); } }), v === 'canto' ? 'Canto da biblioteca' : 'Texto');
+            }));
+          corpo = h('div', null, radios, modo === 'canto' ? blocoCantos(campo)
+            : h('div', { class: 'linha' }, inputTexto(campo, 'texto', 'Texto da aclamação', campo.exemplo || 'Ex.: Louvor a vós, ó Cristo, Rei da eterna glória!')));
+          break;
+        case 'referencia':
+          corpo = h('div', { class: 'linha' }, inputTexto(campo, 'texto', 'Referência',
+            campo.exemplo ? 'Ex.: ' + campo.exemplo : 'Ex.: Gênesis 12,1-4'));
+          break;
+        case 'salmo':
+          corpo = h('div', { class: 'linha' },
+            h('div', { style: { maxWidth: '140px' } }, inputTexto(campo, 'numero', 'Número', 'Ex.: 33')),
+            inputTexto(campo, 'refrao', 'Refrão', 'Ex.: Sobre nós venha, Senhor, a vossa graça!'));
+          break;
+        case 'texto':
+          corpo = h('div', { class: 'linha' }, inputTexto(campo, 'texto', 'Refrão das preces',
+            campo.exemplo ? 'Ex.: ' + campo.exemplo : 'Ex.: Senhor, escutai a nossa prece.'));
+          break;
+        case 'prosa':
+          corpo = h('div', null,
+            h('div', { class: 'linha' }, inputTexto(campo, 'titulo', 'Título', 'Ex.: Oração pela Cidade')),
+            inputTexto(campo, 'texto', 'Texto (cada linha vira um parágrafo; deixe vazio para não incluir)', '', true));
+          break;
+      }
+      var notas = [];
+      if (campo.opcional) notas.push('opcional');
+      if (!campo.noModelo) notas.push('não está no modelo: será inserido se escolhido');
+      return h('div', { class: 'momento', id: 'momento-' + campo.chave },
+        h('div', { class: 'cab' },
+          h('strong', { text: campo.rotulo }),
+          h('span', { class: 'tipo', text: '— ' + ROTULO_TIPO[campo.tipo] + (notas.length ? ' (' + notas.join('; ') + ')' : '') }),
+          campo.noModelo && campo.tituloNoModelo && App.chave(campo.tituloNoModelo) !== App.chave(campo.rotulo)
+            ? h('span', { class: 'direita etiqueta', text: 'No modelo: ' + campo.tituloNoModelo }) : null),
+        corpo);
+    }
+
+    function render() {
+      var c = App.limpar($('form-corpo'));
+      var wrap = h('div', { class: 'momentos' });
+      avisosModelo.forEach(function (a) { wrap.appendChild(h('div', { class: 'aviso alerta', text: a })); });
+      campos.forEach(function (campo) { wrap.appendChild(cartaoMomento(campo)); });
+      c.appendChild(wrap);
+    }
+
+    // ---------------- Cadastro inline ----------------
+
+    function abrirCadastro(campo, tituloInicial) {
+      App.mostrarPainel('painel-cadastro');
+      Cadastro.abrir({
+        container: $('painel-cadastro'),
+        titulo: tituloInicial,
+        categoria: campo.categoria || '',
+        categorias: categoriasMissa.concat(categoriasLouvor),
+        tipoPerfil: 'missa',
+        textoSalvar: 'Salvar e usar em “' + campo.rotulo + '”',
+        aoSalvar: function (m) {
+          if (!porId[m.id]) { biblioteca.push(m); indexar(); }
+          escolher(campo, m.id);
+          App.mostrarPainel('painel-form');
+          var alvo = $('momento-' + campo.chave);
+          if (alvo) alvo.scrollIntoView({ block: 'center' });
+          App.toast('“' + m.titulo + '” escolhida para ' + campo.rotulo + '.');
+        },
+        aoCancelar: function () { App.mostrarPainel('painel-form'); }
+      });
+    }
+
+    // ---------------- Geração ----------------
+
+    function montarPedido() {
+      var momentos = {};
+      campos.forEach(function (campo) {
+        var e = estado.momentos[campo.chave] || {};
+        var saida = {};
+        var cantos = (e.musicaIds || []).filter(function (id) { return porId[id]; });
+        if (campo.tipo === 'canto' || campo.tipo === 'canto_multiplo') saida.musicaIds = cantos;
+        else if (campo.tipo === 'canto_ou_texto') {
+          if ((e.modo || 'canto') === 'canto') saida.musicaIds = cantos; else saida.texto = e.texto || '';
+        } else if (campo.tipo === 'salmo') { saida.numero = e.numero || ''; saida.refrao = e.refrao || ''; }
+        else if (campo.tipo === 'prosa') { saida.titulo = e.titulo || ''; saida.texto = e.texto || ''; }
+        else saida.texto = e.texto || '';
+        momentos[campo.chave] = saida;
+      });
+      return { titulo: estado.titulo, data: estado.data, momentos: momentos };
+    }
+
+    function pendencias(pedido) {
+      var faltas = [];
+      campos.forEach(function (campo) {
+        var e = pedido.momentos[campo.chave];
+        var temCanto = e.musicaIds && e.musicaIds.length;
+        if ((campo.tipo === 'canto' || campo.tipo === 'canto_multiplo') && !campo.opcional && !temCanto) faltas.push(campo);
+        if (campo.tipo === 'canto_ou_texto' && !temCanto && !String(e.texto || '').trim()) faltas.push(campo);
+        if ((campo.tipo === 'referencia' || campo.tipo === 'texto') && !campo.opcional && !String(e.texto || '').trim()) faltas.push(campo);
+        if (campo.tipo === 'salmo' && !String(e.numero || '').trim() && !String(e.refrao || '').trim()) faltas.push(campo);
+        if (campo.tipo === 'prosa' && String(e.texto || '').trim() && !String(e.titulo || '').trim()) faltas.push(campo);
+      });
+      return faltas;
+    }
+
+    function gerar() {
+      var pedido = montarPedido();
+      var faltas = pendencias(pedido);
+      if (faltas.length) {
+        App.toast('Preencha: ' + faltas.map(function (c) { return c.rotulo; }).join(', ') + '.');
+        var alvo = $('momento-' + faltas[0].chave);
+        if (alvo) { alvo.scrollIntoView({ block: 'center' }); alvo.style.outline = '2px solid var(--cor-erro)'; setTimeout(function () { alvo.style.outline = ''; }, 2500); }
+        return;
+      }
+      App.gerarEmLotes({ prefixo: 'apiMissa', titulo: 'Gerando a Missa', pedido: pedido })
+        .then(function (fim) { if (fim) mostrarResultado(fim); });
+    }
+
+    function mostrarResultado(fim) {
+      var corpo = App.limpar($('resultado-corpo'));
+      corpo.appendChild(h('div', { class: 'resultado' },
+        h('h2', { text: 'Missa criada ✔' }),
+        h('p', { text: fim.titulo }),
+        h('p', { text: fim.slidesTotal + ' slides · ' + fim.linksVerificados + ' links internos verificados' +
+          (fim.linksReparados ? ' (' + fim.linksReparados + ' reapontados pelo ID do slide)' : '') }),
+        h('div', { class: fim.verificacaoOk ? 'aviso ok' : 'aviso erro',
+          text: fim.verificacaoOk ? 'Índices das Orações Eucarísticas, "Mistério da Fé" e botões "Voltar" conferidos.'
+            : 'A verificação encontrou problemas: confira os avisos abaixo.' }),
+        h('p', null, h('a', { class: 'botao primario', href: fim.url, target: '_blank', rel: 'noopener', text: 'Abrir apresentação' })),
+        h('p', { class: 'tipo', text: 'O link também foi registrado na aba "Repertorios".' }),
+        (fim.avisos || []).map(function (a) { return h('div', { class: 'aviso alerta', text: a }); })));
+      App.mostrarPainel('painel-resultado');
+    }
+
+    // ---------------- Inicialização ----------------
+
+    function carregar() {
+      Promise.all([App.chamar('apiMissaEstrutura'), App.chamar('apiListarMusicas')]).then(function (r) {
+        campos = r[0].momentos;
+        avisosModelo = r[0].avisos || [];
+        categoriasMissa = r[1].categorias.missa;
+        categoriasLouvor = r[1].categorias.louvor;
+        biblioteca = r[1].musicas;
+        indexar();
+        render();
+      }).catch(function (e) {
+        App.limpar($('form-corpo')).appendChild(h('div', { class: 'momentos' },
+          h('div', { class: 'aviso erro', text: e.message }),
+          h('button', { class: 'botao', onclick: carregar }, 'Tentar de novo')));
+      });
+    }
+
+    $('titulo').value = estado.titulo || '';
+    $('titulo').placeholder = 'Missa – ' + App.dataBr(estado.data || App.hojeIso());
+    $('data').value = estado.data || App.hojeIso();
+    $('titulo').addEventListener('input', function () { estado.titulo = this.value; salvar(); });
+    $('data').addEventListener('change', function () {
+      estado.data = this.value;
+      $('titulo').placeholder = 'Missa – ' + App.dataBr(estado.data);
+      salvar();
+    });
+    $('btn-cancelar').addEventListener('click', function () { google.script.host.close(); });
+    $('btn-gerar').addEventListener('click', gerar);
+    $('btn-fechar').addEventListener('click', function () { google.script.host.close(); });
+    $('btn-nova').addEventListener('click', function () {
+      estado = { titulo: '', data: App.hojeIso(), momentos: {} };
+      $('titulo').value = '';
+      salvar();
+      render();
+      App.mostrarPainel('painel-form');
+    });
+    carregar();
+  })();
+  </script>
+</body>
+</html>
