@@ -1,0 +1,8 @@
+# Padrões relativos ao rootDir do clasp ("apps-script").
+# Ignora tudo e libera apenas o que o Apps Script executa.
+**/**
+!appsscript.json
+!**/*.js
+!**/*.html
+**/node_modules/**
+**/*.test.js
