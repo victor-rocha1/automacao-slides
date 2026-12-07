@@ -1,13 +1,16 @@
 # Automação de Slides — Noite de Louvor e Missa
 
-Sistema em **Google Sheets + Apps Script (V8) + Google Slides + Drive** que monta apresentações a partir de uma
-biblioteca central de músicas. Substitui o protótipo em Python (`src/`, mantido intacto por enquanto).
+Aplicativo para montar as apresentações de **Noite de Louvor** e **Missa** a partir de uma biblioteca central de
+músicas. Você abre o app pelo ícone na área de trabalho, escolhe as músicas e os textos, e a apresentação é criada no
+**Google Slides** e salva no seu **Google Drive**. Por baixo, ele roda em Apps Script (V8), com a biblioteca numa
+planilha do Google criada automaticamente. Substitui o protótipo em Python (`src/`, mantido intacto por enquanto).
 Análise completa em [docs/ESTUDO_VIABILIDADE.md](docs/ESTUDO_VIABILIDADE.md); preparo dos modelos em
 [docs/MODELOS.md](docs/MODELOS.md).
 
 ## Funcionalidades
 
-- **Menu "⛪ Apresentações"** na planilha: Nova Noite de Louvor, Nova Missa, biblioteca, configurações.
+- **App com janela própria** (atalho na área de trabalho): Noite de Louvor, Missa, Cadastrar música e Configurações.
+  As mesmas telas também abrem pelo menu "⛪ Apresentações" se o script estiver vinculado a uma planilha.
 - **Noite de Louvor**: seleção por checkboxes com pesquisa sem acentos, ordem livre (arrastar ou ↑/↓),
   pré-visualização na escala da caixa do modelo. Cada slide nasce de uma duplicata do slide-molde.
 - **Missa**: os momentos aparecem na ordem do modelo. Os cantos são trocados no lugar, e leituras, salmo, preces e
@@ -32,9 +35,9 @@ apps-script/              ← rootDir do clasp (tudo que vai para o Apps Script)
 ├── apresentacao/         Modelos, Formatador, GeradorLouvor, Drive
 ├── missa/                GeradorMissa (análise/plano/verificação puros + execução)
 ├── comum/                Config (abas e parâmetros), Log, Util
-├── ui/                   Menu.js, JanelaLouvor, JanelaMissa, Configuracoes, _estilos, _cliente
-└── migracao/             MigrarAcervo.js + AcervoHistorico.js (25 músicas, 251 slides)
-ferramentas/              geradores dos dados de migração e da fixture do modelo de Missa (Python, só stdlib)
+├── ui/                   App.js (app web), Menu.js, JanelaLouvor, JanelaMissa, Configuracoes, _estilos, _cliente
+└── migracao/             ImportadorLetras + MapaLetras (arquivo de letras no Google Slides); MigrarAcervo (legado)
+ferramentas/              criar_atalho.ps1 (ícone do app) e geradores de dados de migração/fixture (Python)
 tests/                    node:test — normalização, parser, divisor, métricas, determinismo, acervo, Missa
 ```
 
@@ -44,26 +47,36 @@ tests/                    node:test — normalização, parser, divisor, métric
 npm test          # = node --test "tests/*.test.js"  (Node 22+, sem dependências)
 ```
 
-## Instalação (clasp)
+## Instalação (uma vez)
 
-1. Instale o clasp e faça login: `npm install -g @google/clasp` e `clasp login`.
-   Ative a Apps Script API em <https://script.google.com/home/usersettings>.
-2. Crie uma planilha nova no Google Sheets (ex.: "Automação de Slides") e copie o **ID do script**:
-   *Extensões → Apps Script → Configurações do projeto → ID do script*.
-3. Na raiz do repositório, vincule o projeto (o `.clasp.json` contém só o `scriptId` e pode ser versionado):
+1. Instale o clasp e entre na sua conta Google:
    ```bash
-   clasp clone <SCRIPT_ID> --rootDir apps-script
+   npm install -g @google/clasp
+   clasp login
    ```
-   O `clone` baixa um `Code.gs` e um `appsscript.json` do projeto vazio. Apague o `Code.gs` e restaure o
-   manifesto do repositório com `git checkout apps-script/appsscript.json`.
-4. Envie o código: `clasp push` (confirme a substituição do manifesto).
-5. Recarregue a planilha. Aparece o menu **⛪ Apresentações**. Na primeira ação, autorize os escopos
-   (contas pessoais veem o aviso "app não verificado": *Avançado → Acessar*).
-6. **⛪ Apresentações → Administração → Inicializar planilha**: cria as abas `Musicas`, `Repertorios`, `Config` e
-   `Modelos`. A aba `Modelos` já vem com os IDs dos dois modelos oficiais.
-7. **⛪ Apresentações → Configurações…**: confira os modelos e a pasta de destino e clique em
-   **Validar modelo** para cada um.
-8. **⛪ Apresentações → Administração → Migrar acervo histórico**: importa as 25 músicas com `status = revisar`.
-   Revise na aba `Musicas` e troque para `ativa`.
+   Ative a **Apps Script API** em <https://script.google.com/home/usersettings>.
+2. Na raiz do repositório, crie o projeto e envie o código:
+   ```bash
+   clasp create --type standalone --title "Apresentações" --rootDir apps-script
+   git checkout apps-script/appsscript.json   # o create sobrescreve o manifesto
+   clasp push --force
+   ```
+3. Publique como app da web: `clasp deploy --description "app"`. O link do app é
+   `https://script.google.com/macros/s/<ID_DA_IMPLANTAÇÃO>/exec`.
+4. Abra esse link no navegador e autorize o acesso (contas pessoais veem "app não verificado": *Avançado → Acessar*).
+   Na primeira abertura, a planilha **Apresentações — Biblioteca de músicas** é criada no seu Drive.
+5. Crie o ícone na área de trabalho:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File ferramentas/criar_atalho.ps1 -Url "https://script.google.com/macros/s/<ID>/exec"
+   ```
+6. No app, em **Configurações → Administração**, clique em **Analisar arquivo de letras** (o link do Google Slides
+   "Letras Músicas" já vem preenchido), confira a lista e clique em **Importar para a biblioteca**. Em **Validar
+   modelo**, confira os modelos de Louvor e de Missa (os IDs oficiais já vêm preenchidos).
+
+**Atualizar depois de mudar o código:** `clasp push` e depois `clasp deploy -i <ID_DA_IMPLANTAÇÃO>`. Com `-i` o link
+continua o mesmo.
+
+**Dica:** se o navegador tiver várias contas Google conectadas, o Apps Script pode abrir com a conta errada. Use o
+navegador ou o perfil em que a conta dona do projeto é a única (ou a primeira) conectada.
 
 Nunca versione `~/.clasprc.json` (tokens OAuth). O `.gitignore` já cobre credenciais e tokens.
