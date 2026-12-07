@@ -19,7 +19,8 @@ var Config = (function () {
     ['louvor.manter_marcadores_repeticao', true, 'Manter "(2x)", "bis"... no slide (false = repetir o trecho).'],
     ['louvor.unir_estrofes_curtas', false, 'Unir estrofes curtas consecutivas num mesmo slide quando couberem.'],
     ['louvor.separador_entre_musicas', true, 'Inserir um slide sem letra entre as músicas.'],
-    ['louvor.alinhamento_vertical', 'MIDDLE', 'TOP, MIDDLE, BOTTOM ou vazio (manter o do modelo).'],
+    ['louvor.alinhamento_horizontal', 'CENTER', 'CENTER (centro), START (esquerda), END (direita), JUSTIFIED ou MODELO (manter o do modelo).'],
+    ['louvor.alinhamento_vertical', 'MIDDLE', 'MIDDLE (centro), TOP, BOTTOM ou MODELO (manter o do modelo).'],
     ['louvor.cor_texto', '', 'Vazio = cor do modelo; ou #RRGGBB.'],
     ['louvor.caixa_largura_pt', 1084.3, 'Largura da caixa da letra (pt). Atualizada automaticamente a cada geração.'],
     ['louvor.caixa_altura_pt', 491.8, 'Altura da caixa da letra (pt). Atualizada automaticamente a cada geração.'],
@@ -34,7 +35,8 @@ var Config = (function () {
     ['missa.manter_marcadores_repeticao', true, 'Manter "(2x)", "bis"... no slide.'],
     ['missa.unir_estrofes_curtas', false, 'Unir estrofes curtas consecutivas num mesmo slide quando couberem.'],
     ['missa.titulo_em_todos_slides', true, 'Repetir o título da parte (ex.: "Comunhão") em todos os slides do canto.'],
-    ['missa.alinhamento_vertical', '', 'TOP, MIDDLE, BOTTOM ou vazio (manter o do modelo).'],
+    ['missa.alinhamento_horizontal', 'CENTER', 'CENTER (centro), START (esquerda), END (direita), JUSTIFIED ou MODELO (manter o do modelo).'],
+    ['missa.alinhamento_vertical', 'MIDDLE', 'MIDDLE (centro), TOP, BOTTOM ou MODELO (manter o do modelo).'],
     ['missa.cor_texto', '', 'Vazio = cor do modelo; ou #RRGGBB.'],
     ['missa.caixa_largura_pt', 1204.6, 'Largura da caixa do corpo (pt). Atualizada automaticamente a cada geração.'],
     ['missa.caixa_altura_pt', 563.0, 'Altura da caixa do corpo (pt). Atualizada automaticamente a cada geração.'],
@@ -149,6 +151,7 @@ var Config = (function () {
       quebrarVersosLongos: obter(p + 'quebrar_versos_longos'),
       manterMarcadores: obter(p + 'manter_marcadores_repeticao'),
       unirEstrofesCurtas: obter(p + 'unir_estrofes_curtas'),
+      alinhamentoHorizontal: obter(p + 'alinhamento_horizontal'),
       alinhamentoVertical: obter(p + 'alinhamento_vertical'),
       corTexto: obter(p + 'cor_texto')
     };

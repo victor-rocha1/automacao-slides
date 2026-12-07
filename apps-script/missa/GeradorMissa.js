@@ -832,7 +832,8 @@ var GeradorMissa = (function () {
         data: data.getTime(),
         tarefas: plano.tarefas,
         proxima: 0,
-        perfil: { fonte: perfilBase.fonte, corTexto: perfilBase.corTexto, alinhamentoVertical: perfilBase.alinhamentoVertical },
+        perfil: { fonte: perfilBase.fonte, corTexto: perfilBase.corTexto, alinhamentoHorizontal: perfilBase.alinhamentoHorizontal,
+          alinhamentoVertical: perfilBase.alinhamentoVertical },
         tituloEmTodos: !!Config.obter('missa.titulo_em_todos_slides'),
         protegidos: analise.protegidos,
         retrato: {

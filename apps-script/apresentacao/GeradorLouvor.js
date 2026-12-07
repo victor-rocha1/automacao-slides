@@ -127,7 +127,8 @@ var GeradorLouvor = (function () {
         moldeId: moldeId,
         ultimoId: moldeId,
         separador: !!Config.obter('louvor.separador_entre_musicas'),
-        perfil: { fonte: perfil.fonte, corTexto: perfil.corTexto, alinhamentoVertical: perfil.alinhamentoVertical },
+        perfil: { fonte: perfil.fonte, corTexto: perfil.corTexto, alinhamentoHorizontal: perfil.alinhamentoHorizontal,
+          alinhamentoVertical: perfil.alinhamentoVertical },
         tarefas: tarefas,
         proxima: 0,
         avisos: avisos

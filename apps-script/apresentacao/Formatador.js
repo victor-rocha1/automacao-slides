@@ -43,13 +43,17 @@ var Formatador = (function () {
    * @param {number} tamanho tamanho decidido pelo Divisor
    */
   function estiloDoSlide(estiloModelo, perfil, tamanho) {
+    // Padrão: centralizado nas duas direções. "MODELO" (ou valor inválido) mantém o da caixa do modelo.
+    var horizontal = String(perfil.alinhamentoHorizontal || 'CENTER').trim().toUpperCase();
+    var vertical = String(perfil.alinhamentoVertical || 'MIDDLE').trim().toUpperCase();
     return {
       fonte: perfil.fonte || estiloModelo.fonte,
       tamanho: tamanho,
       cor: perfil.corTexto ? null : estiloModelo.cor,
       corHex: /^#[0-9a-f]{6}$/i.test(perfil.corTexto || '') ? perfil.corTexto : null,
-      alinhamento: estiloModelo.alinhamento || SlidesApp.ParagraphAlignment.CENTER,
-      alinhamentoVertical: perfil.alinhamentoVertical || ''
+      alinhamento: (horizontal !== 'MODELO' && SlidesApp.ParagraphAlignment[horizontal]) ||
+        estiloModelo.alinhamento || SlidesApp.ParagraphAlignment.CENTER,
+      alinhamentoVertical: vertical === 'MODELO' ? '' : vertical
     };
   }
 
