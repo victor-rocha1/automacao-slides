@@ -17,6 +17,7 @@
     table.parametros input[type=number] { width: 90px; }
     table.parametros input[type=text] { width: 120px; }
     table.parametros tr.grupo td { background: var(--cor-fundo); font-weight: 600; }
+    .desc { color: var(--cor-suave); font-size: 12px; }
   </style>
 </head>
 <body>
@@ -107,6 +108,86 @@
           h('td', { class: 'desc', text: p.descricao + ' (padrão: ' + p.padrao + ')' })));
       });
       corpo.appendChild(h('div', { class: 'secao' }, h('h3', { text: 'Formatação e divisão' }), tabela));
+      corpo.appendChild(blocoAdministracao());
+    }
+
+    function blocoAdministracao() {
+      var saida = h('div');
+      var link = h('input', { type: 'text', value: 'https://docs.google.com/presentation/d/' + dados.letrasPadrao + '/edit',
+        placeholder: 'Link ou ID da apresentação de letras' });
+      var importar = h('button', { class: 'botao primario', disabled: true }, 'Importar para a biblioteca');
+      var analisar = h('button', { class: 'botao' }, 'Analisar arquivo de letras');
+
+      function ocupado(sim, texto) {
+        analisar.disabled = sim;
+        importar.disabled = sim || !importar.dataset.pronto;
+        if (sim) App.limpar(saida).appendChild(h('div', { class: 'aviso info', text: texto }));
+      }
+
+      analisar.addEventListener('click', function () {
+        importar.dataset.pronto = '';
+        ocupado(true, 'Lendo a apresentação (pode levar até 1 minuto)…');
+        App.chamar('apiLetrasAnalisar', link.value).then(function (r) {
+          App.limpar(saida).appendChild(relatorioAnalise(r));
+          importar.dataset.pronto = r.aImportar ? '1' : '';
+        }).catch(function (e) {
+          App.limpar(saida).appendChild(h('div', { class: 'aviso erro', text: e.message }));
+        }).then(function () { ocupado(false); });
+      });
+
+      importar.addEventListener('click', function () {
+        ocupado(true, 'Importando as músicas para a biblioteca…');
+        App.chamar('apiLetrasImportar', link.value).then(function (r) {
+          importar.dataset.pronto = '';
+          App.limpar(saida).appendChild(h('div', { class: 'aviso ok' },
+            h('div', { text: r.inseridas + ' música(s) importada(s) de "' + (r.nome || 'Letras Músicas') + '".' }),
+            r.repetidas ? h('div', { text: r.repetidas + ' repetida(s) no arquivo: só a primeira ocorrência entrou.' }) : null,
+            r.arquivadas ? h('div', { text: r.arquivadas + ' música(s) da versão antiga (2024) foram arquivadas.' }) : null,
+            r.puladas.length ? h('div', { text: 'Já estavam na biblioteca: ' +
+              r.puladas.map(function (p) { return p.titulo + ' (' + p.motivo + ')'; }).join('; ') + '.' }) : null));
+          dados.totalMusicas += r.inseridas;
+        }).catch(function (e) {
+          App.limpar(saida).appendChild(h('div', { class: 'aviso erro', text: e.message }));
+        }).then(function () { ocupado(false); });
+      });
+
+      return h('div', { class: 'secao' },
+        h('h3', { text: 'Administração' }),
+        h('div', { class: 'modelo' },
+          h('div', null, 'Biblioteca: ' + dados.totalMusicas + ' música(s) cadastrada(s). ',
+            h('a', { href: dados.planilhaUrl, target: '_blank', rel: 'noopener', text: 'Abrir a planilha da biblioteca' })),
+          h('div', { class: 'linha', style: { marginTop: '8px' } },
+            h('label', { class: 'campo' }, 'Arquivo de letras (Google Slides)', link), analisar, importar),
+          h('div', { class: 'desc', style: { marginTop: '4px' } },
+            'Analisar só lê o arquivo e mostra a lista. Importar grava na biblioteca: músicas repetidas entram uma vez ' +
+            'e o que já existe não é duplicado.'),
+          saida));
+    }
+
+    function relatorioAnalise(r) {
+      var cats = Object.keys(r.porCategoria).map(function (c) { return c + ': ' + r.porCategoria[c]; }).join(' · ');
+      var tabela = h('table', { class: 'parametros' },
+        h('tr', { class: 'grupo' }, ['#', 'Música', 'Categoria', 'Artista', 'Slides', 'Situação'].map(function (t) {
+          return h('td', { text: t });
+        })),
+        r.musicas.map(function (m) {
+          return h('tr', { title: m.primeiraLinha },
+            h('td', { text: String(m.ordem) }),
+            h('td', null, h('strong', { text: m.titulo }),
+              m.avisos.length ? h('div', { class: 'desc', text: '⚠ ' + m.avisos.join(' ') }) : null),
+            h('td', { text: m.categoria || '—' }),
+            h('td', { text: m.artista || '' }),
+            h('td', { text: m.qtdSlides + ' (' + m.inicio + '–' + m.fim + ')' }),
+            h('td', { text: m.situacao === 'repetida' ? 'não entra (repetida)' : m.situacao === 'revisar' ? 'entra para revisar' : 'entra' }));
+        }));
+      return h('div', null,
+        h('div', { class: r.avisos.length ? 'aviso alerta' : 'aviso ok' },
+          h('strong', { text: (r.nome || 'Apresentação') + ': ' + r.totalSlides + ' slides, ' + r.aImportar +
+            ' música(s) para importar' + (r.repetidas ? ', ' + r.repetidas + ' repetida(s)' : '') + '.' }),
+          h('div', { text: cats }),
+          r.avisos.map(function (a) { return h('div', { text: '⚠ ' + a }); }),
+          h('div', null, h('a', { href: r.relatorioUrl, target: '_blank', rel: 'noopener', text: 'Ver a lista na planilha (aba Importacao)' }))),
+        h('div', { style: { maxHeight: '320px', overflow: 'auto', marginTop: '6px' } }, tabela));
     }
 
     function salvarTudo() {

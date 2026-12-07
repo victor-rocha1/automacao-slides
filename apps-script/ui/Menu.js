@@ -16,7 +16,7 @@ function onOpen() {
     .addItem('Configurações…', 'abrirConfiguracoes')
     .addSubMenu(ui.createMenu('Administração')
       .addItem('Inicializar planilha (criar abas)', 'inicializarPlanilha')
-      .addItem('Migrar acervo histórico (uso único)', 'migrarAcervo'))
+      .addItem('Importar arquivo de letras…', 'abrirConfiguracoes'))
     .addToUi();
 }
 

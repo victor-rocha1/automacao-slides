@@ -7,7 +7,10 @@ function apiConfigObter() {
     Config.garantirEstrutura();
     return {
       parametros: Config.listar(),
-      modelos: Modelos.listarRegistros()
+      modelos: Modelos.listarRegistros(),
+      planilhaUrl: Config.urlPlanilha(),
+      totalMusicas: Biblioteca.listar().length,
+      letrasPadrao: MAPA_LETRAS.presentationId
     };
   });
 }
@@ -29,5 +32,21 @@ function apiValidarModelo(tipo) {
   return Util.responder('validarModelo', function () {
     Util.exigir(tipo === 'louvor' || tipo === 'missa', 'Tipo de modelo inválido.');
     return Modelos.validar(tipo);
+  });
+}
+
+/** Lê o arquivo de letras (Google Slides) e mostra o que seria importado. */
+function apiLetrasAnalisar(link) {
+  return Util.responder('letrasAnalisar', function () {
+    Config.garantirEstrutura();
+    return ImportadorLetras.analisar(String(link || ''));
+  });
+}
+
+/** Importa o arquivo de letras para a biblioteca (só a 1ª ocorrência das repetidas). */
+function apiLetrasImportar(link) {
+  return Util.responder('letrasImportar', function () {
+    Config.garantirEstrutura();
+    return ImportadorLetras.importar(String(link || ''));
   });
 }

@@ -5,15 +5,29 @@
  * ferramentas/gerar_acervo.py a partir de `letras músicas.pptx` (commit f53ca00)
  * e de src/dados/info_slides.csv. A divisão manual existente é preservada 1:1.
  *
- * Executar pelo menu "⛪ Apresentações → Administração → Migrar acervo histórico"
- * ou no editor do Apps Script (função migrarAcervo). É idempotente: músicas já
+ * SUBSTITUÍDO por ImportadorLetras (lê a versão atual do arquivo de letras no
+ * Google Slides). Mantido só como referência e para o editor do Apps Script: a
+ * versão de 2024 tem 25 músicas e está desatualizada. É idempotente: músicas já
  * cadastradas (mesmo título + artista, ou mesma letra) são puladas.
  */
 
 /**
- * @return {{inseridas:number, puladas:Array, musicas:number, slides:number, colisoes:string[]}}
+ * Ponto de entrada do menu e do editor: migra e mostra o relatório num alerta.
+ * @return {{inseridas:number, puladas:Array, musicas:number, slides:number, colisoes:string[], linhas:string[]}}
  */
 function migrarAcervo() {
+  var relatorio = executarMigracaoAcervo_();
+  try {
+    SpreadsheetApp.getUi().alert('Migração do acervo histórico', relatorio.linhas.join('\n'),
+      SpreadsheetApp.getUi().ButtonSet.OK);
+  } catch (e) {
+    // Executado pelo editor ou pelo app web, sem interface da planilha: o relatório fica no log.
+  }
+  return relatorio;
+}
+
+/** Faz a migração e devolve o relatório (usado também pelo app web). */
+function executarMigracaoAcervo_() {
   Config.garantirEstrutura();
   var acervo = ACERVO_HISTORICO;
 
@@ -62,18 +76,14 @@ function migrarAcervo() {
   };
   Log.info('[migração]', relatorio);
 
-  try {
-    var linhas = [
-      'Fonte: ' + relatorio.musicas + ' músicas, ' + relatorio.slides + ' slides de letra.',
-      'Inseridas agora: ' + relatorio.inseridas + '.',
-      'Puladas: ' + relatorio.puladas.length + (relatorio.puladas.length
-        ? ' (' + relatorio.puladas.map(function (p) { return p.titulo + ': ' + p.motivo; }).join('; ') + ')' : '') + '.',
-      '',
-      'As músicas entram com status "revisar". Confira cada uma na aba "Musicas" e troque para "ativa".'
-    ];
-    SpreadsheetApp.getUi().alert('Migração do acervo histórico', linhas.join('\n'), SpreadsheetApp.getUi().ButtonSet.OK);
-  } catch (e) {
-    // Executado pelo editor, sem interface: o relatório fica no log.
-  }
+  relatorio.linhas = [
+    'Fonte: ' + relatorio.musicas + ' músicas, ' + relatorio.slides + ' slides de letra.',
+    'Inseridas agora: ' + relatorio.inseridas + '.',
+    'Puladas: ' + relatorio.puladas.length + (relatorio.puladas.length
+      ? ' (' + relatorio.puladas.map(function (p) { return p.titulo + ': ' + p.motivo; }).join('; ') + ')' : '') + '.',
+    'As músicas entram com status "revisar" e já aparecem para seleção. Revise a divisão na aba "Musicas" ' +
+      'da planilha da biblioteca e troque para "ativa".'
+  ];
   return relatorio;
 }
+

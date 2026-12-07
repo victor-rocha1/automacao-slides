@@ -321,6 +321,31 @@ var Biblioteca = (function () {
     }
   }
 
+  /**
+   * Arquiva (status "arquivada") as músicas cujas observações começam com `prefixo`.
+   * Usado para tirar de circulação uma importação antiga. @return {number} quantas
+   */
+  function arquivarPorOrigem(prefixo) {
+    var lock = Util.trava();
+    lock.waitLock(30000);
+    try {
+      var tudo = lerTudo();
+      var n = 0;
+      tudo.linhas.forEach(function (r) {
+        if (!r.id || r.status === 'arquivada' || String(r.observacoes || '').indexOf(prefixo) !== 0) return;
+        r.status = 'arquivada';
+        r.atualizado_em = new Date();
+        r.atualizado_por = Util.emailUsuario();
+        tudo.aba.getRange(r._linha, 1, 1, tudo.largura).setValues([linhaParaValores(r, tudo.col, tudo.largura)]);
+        n++;
+      });
+      if (n) { SpreadsheetApp.flush(); invalidarCache(); }
+      return n;
+    } finally {
+      lock.releaseLock();
+    }
+  }
+
   /** Grupos de possíveis duplicidades (mesmo título normalizado ou mesma letra). */
   function relatorioDuplicidades() {
     var linhas = lerTudo().linhas.filter(function (r) { return r.id && r.status !== 'arquivada'; });
@@ -358,6 +383,7 @@ var Biblioteca = (function () {
     atualizar: atualizar,
     inserirEmLote: inserirEmLote,
     relatorioDuplicidades: relatorioDuplicidades,
-    invalidarCache: invalidarCache
+    invalidarCache: invalidarCache,
+    arquivarPorOrigem: arquivarPorOrigem
   };
 })();
