@@ -184,7 +184,7 @@
     function preencherFiltro() {
       var sel = App.limpar($('filtro-categoria'));
       sel.appendChild(h('option', { value: '', text: 'Todas as categorias' }));
-      categorias.louvor.concat(categorias.missa).forEach(function (c) {
+      categorias.louvor.forEach(function (c) {
         sel.appendChild(h('option', { value: c, text: c, selected: c === estado.categoria }));
       });
     }
@@ -216,7 +216,8 @@
         container: $('painel-cadastro'),
         titulo: tituloInicial,
         categoria: estado.categoria && categorias.louvor.indexOf(estado.categoria) >= 0 ? estado.categoria : '',
-        categorias: categorias.louvor.concat(categorias.missa),
+        // Noite de Louvor: só categorias de louvor. Aba "Cadastrar música": todas (inclui cantos da Missa).
+        categorias: modoCadastro ? categorias.louvor.concat(categorias.missa) : categorias.louvor,
         tipoPerfil: 'louvor',
         textoSalvar: modoCadastro ? 'Salvar música' : 'Salvar e adicionar à seleção',
         aoSalvar: function (m) {
