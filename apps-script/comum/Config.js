@@ -138,7 +138,7 @@ var Config = (function () {
   /** Perfil de formatação e divisão (formato esperado por letras/Divisor.js). */
   function perfil(tipo) {
     var p = tipo === 'missa' ? 'missa.' : 'louvor.';
-    return {
+    var r = {
       tipo: tipo,
       fonte: obter(p + 'fonte'),
       tamanhoPadrao: obter(p + 'tamanho_padrao_pt'),
@@ -155,6 +155,12 @@ var Config = (function () {
       alinhamentoVertical: obter(p + 'alinhamento_vertical'),
       corTexto: obter(p + 'cor_texto')
     };
+    // Louvor: a geração amplia a caixa do modelo até caberem max_linhas no tamanho padrão
+    // (GeradorLouvor.ajustarAlturaDaCaixa); a prévia calcula com a mesma altura.
+    if (tipo !== 'missa') {
+      r.alturaCaixaPt = Math.max(r.alturaCaixaPt, Metricas.alturaParaLinhas(r, r.tamanhoPadrao, r.maxLinhas));
+    }
+    return r;
   }
 
   /** Lista para a tela de Configurações. */

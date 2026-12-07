@@ -183,6 +183,16 @@ var Metricas = (function () {
   }
 
   /** Quantas linhas cabem na altura da caixa nesse tamanho, limitado a maxLinhas. */
+  /**
+   * Altura de caixa (pt) necessária para `linhas` linhas visuais em `tamanhoPt`:
+   * o inverso de alturaUtil, com o mesmo recuo e a mesma margem de segurança.
+   */
+  function alturaParaLinhas(perfil, tamanhoPt, linhas) {
+    var recuo = perfil.recuoPt !== undefined ? perfil.recuoPt : RECUO_PADRAO_PT;
+    var margem = perfil.margem !== undefined ? perfil.margem : 0.08;
+    return linhas * tamanhoPt * alturaLinha(perfil.fonte) / (1 - margem) + recuo;
+  }
+
   function capacidadeLinhas(perfil, tamanhoPt, maxLinhas) {
     var porAltura = Math.floor(alturaUtil(perfil) / (tamanhoPt * alturaLinha(perfil.fonte)) + 1e-9);
     return Math.max(1, Math.min(maxLinhas, porAltura));
@@ -208,6 +218,7 @@ var Metricas = (function () {
     quebrarParagrafo: quebrarParagrafo,
     larguraUtil: larguraUtil,
     alturaUtil: alturaUtil,
+    alturaParaLinhas: alturaParaLinhas,
     linhasVisuais: linhasVisuais,
     capacidadeLinhas: capacidadeLinhas,
     medir: medir

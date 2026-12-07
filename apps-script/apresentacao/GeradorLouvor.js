@@ -30,6 +30,25 @@ var GeradorLouvor = (function () {
     });
   }
 
+  /**
+   * Caixa da letra baixa demais (ex.: dimensionada para uma linha de exemplo):
+   * amplia a altura NA CÓPIA até caberem max_linhas linhas no tamanho padrão,
+   * mantendo o centro e sem invadir 8 % do topo e do rodapé do slide.
+   * @return {{de:number, para:number}|null}
+   */
+  function ajustarAlturaDaCaixa(caixa, perfil, alturaPagina) {
+    var necessaria = Metricas.alturaParaLinhas(perfil, perfil.tamanhoPadrao, perfil.maxLinhas);
+    var faixa = alturaPagina * 0.08;
+    var alvo = Math.min(necessaria, alturaPagina - 2 * faixa);
+    var atual = caixa.getHeight();
+    if (atual >= alvo - 0.5) return null;
+    var centro = caixa.getTop() + atual / 2;
+    var topo = Math.max(faixa, Math.min(centro - alvo / 2, alturaPagina - faixa - alvo));
+    caixa.setHeight(alvo);
+    caixa.setTop(topo);
+    return { de: atual, para: alvo };
+  }
+
   function caixaDoSlide(slide) {
     var forma = Modelos.formaPorTitulo(slide, MARCA_CAIXA);
     Util.exigir(forma, 'Caixa da letra não encontrada no slide ' + slide.getObjectId() + '.');
@@ -92,6 +111,7 @@ var GeradorLouvor = (function () {
     try {
       var apres = SlidesApp.openById(copia.id);
       var analise = Modelos.analisarLouvor(apres, registro.marcador);
+      var ampliada = ajustarAlturaDaCaixa(analise.caixa, base, apres.getPageHeight());
       var estilo = Formatador.lerEstilo(analise.caixa);
       var perfil = perfilComGeometria(base, estilo);
 
@@ -101,6 +121,11 @@ var GeradorLouvor = (function () {
       apres.replaceAllText('{{DATA}}', Util.formatarData(data));
 
       var avisos = analise.avisos.slice();
+      if (ampliada) {
+        avisos.push('A caixa da letra do modelo tem ' + Math.round(ampliada.de) + ' pt de altura (cabe ' +
+          'pouco texto); nesta apresentação ela foi ampliada para ' + Math.round(ampliada.para) + ' pt, para caberem ' +
+          base.maxLinhas + ' linhas. Para não ver este aviso, aumente a caixa no slide 2 do modelo.');
+      }
       if (!Metricas.fonteConhecida(perfil.fonte)) {
         avisos.push('Sem tabela de larguras para a fonte "' + perfil.fonte + '": a estimativa usa Verdana.');
       }

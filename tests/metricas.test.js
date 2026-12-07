@@ -60,3 +60,24 @@ test('linhas visuais: verso curto ocupa 1 linha; verso de 71 caracteres ocupa ma
   assert.ok(Metricas.linhasVisuais(longo, opts) >= 3);
   assert.equal(Metricas.linhasVisuais('a\nb\nc', opts), 3);
 });
+
+test('alturaParaLinhas é o inverso de capacidadeLinhas', () => {
+  const M = require('../apps-script/letras/Metricas.js');
+  for (const fonte of ['Verdana', 'Open Sans']) {
+    for (const tamanho of [60, 70, 80]) {
+      for (const n of [1, 2, 4]) {
+        const perfil = { fonte, margem: 0.08, alturaCaixaPt: 0 };
+        perfil.alturaCaixaPt = M.alturaParaLinhas(perfil, tamanho, n);
+        assert.equal(M.capacidadeLinhas(perfil, tamanho, 10), n, fonte + ' ' + tamanho + ' ' + n);
+      }
+    }
+  }
+});
+
+test('caixa de 201 pt (modelo atual) só comporta 1 linha em 80 pt; a altura ampliada comporta 4', () => {
+  const M = require('../apps-script/letras/Metricas.js');
+  const perfil = { fonte: 'Verdana', margem: 0.08, alturaCaixaPt: 201.2 };
+  assert.equal(M.capacidadeLinhas(perfil, 80, 4), 1);
+  perfil.alturaCaixaPt = M.alturaParaLinhas(perfil, 80, 4);
+  assert.equal(M.capacidadeLinhas(perfil, 80, 4), 4);
+});
