@@ -340,9 +340,9 @@
       $('titulo').placeholder = 'Missa – ' + App.dataBr(estado.data);
       salvar();
     });
-    $('btn-cancelar').addEventListener('click', function () { google.script.host.close(); });
+    $('btn-cancelar').addEventListener('click', App.fechar);
     $('btn-gerar').addEventListener('click', gerar);
-    $('btn-fechar').addEventListener('click', function () { google.script.host.close(); });
+    $('btn-fechar').addEventListener('click', App.fechar);
     $('btn-nova').addEventListener('click', function () {
       estado = { titulo: '', data: App.hojeIso(), momentos: {} };
       $('titulo').value = '';

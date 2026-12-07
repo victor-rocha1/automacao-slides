@@ -26,7 +26,7 @@ var Modelos = (function () {
 
   function aba() {
     Config.garantirEstrutura();
-    return SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ABA);
+    return Config.planilha().getSheetByName(ABA);
   }
 
   function listarRegistros() {
@@ -54,7 +54,7 @@ var Modelos = (function () {
   }
 
   function salvarRegistros(lista) {
-    var lock = LockService.getDocumentLock();
+    var lock = Util.trava();
     lock.waitLock(20000);
     try {
       var a = aba();

@@ -50,8 +50,54 @@ var Config = (function () {
   var memoria = null;       // valores lidos nesta execução
   var estruturaOk = false;  // estrutura conferida nesta execução
 
+  var PROP_PLANILHA = 'PLANILHA_ID';
+  var NOME_PLANILHA = 'Apresentações — Biblioteca de músicas';
+  var planilhaAtual = null;
+
+  /**
+   * Planilha que guarda a biblioteca. Script vinculado a uma planilha: a própria.
+   * App web (script independente): a planilha cujo ID está nas propriedades do
+   * script; na primeira execução ela é criada no Meu Drive e o ID é guardado.
+   */
   function planilha() {
-    return SpreadsheetApp.getActiveSpreadsheet();
+    if (planilhaAtual) return planilhaAtual;
+    var ss = null;
+    try { ss = SpreadsheetApp.getActiveSpreadsheet(); } catch (e) { ss = null; }
+    if (!ss) {
+      var props = PropertiesService.getScriptProperties();
+      ss = abrirPorId(props.getProperty(PROP_PLANILHA));
+      if (!ss) {
+        var lock = LockService.getScriptLock();
+        lock.waitLock(30000);
+        try {
+          ss = abrirPorId(props.getProperty(PROP_PLANILHA));
+          if (!ss) {
+            ss = SpreadsheetApp.create(NOME_PLANILHA);
+            ss.setSpreadsheetTimeZone(Session.getScriptTimeZone());
+            props.setProperty(PROP_PLANILHA, ss.getId());
+            Log.info('Planilha da biblioteca criada:', ss.getUrl());
+          }
+        } finally {
+          lock.releaseLock();
+        }
+      }
+    }
+    planilhaAtual = ss;
+    return ss;
+  }
+
+  function abrirPorId(id) {
+    if (!id) return null;
+    try {
+      var ss = SpreadsheetApp.openById(id);
+      return DriveApp.getFileById(id).isTrashed() ? null : ss;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function urlPlanilha() {
+    return planilha().getUrl();
   }
 
   function tipar(valor, padrao) {
@@ -125,7 +171,7 @@ var Config = (function () {
   /** Grava pares { chave: valor } (só chaves conhecidas), sob bloqueio. */
   function salvar(pares) {
     garantirEstrutura();
-    var lock = LockService.getDocumentLock();
+    var lock = Util.trava();
     lock.waitLock(20000);
     try {
       var aba = planilha().getSheetByName(ABA);
@@ -222,7 +268,16 @@ var Config = (function () {
       criadas.push(Modelos.ABA);
     }
 
-    if (criadas.length) Log.info('Abas criadas:', criadas.join(', '));
+    // Planilha criada pelo app: remove a aba vazia padrão ("Página1", "Sheet1"…).
+    if (criadas.length) {
+      ss.getSheets().forEach(function (aba) {
+        if (/^(P[áa]gina|Planilha|Sheet|Folha)\s*1$/i.test(aba.getName()) && aba.getLastRow() === 0 &&
+            ss.getSheets().length > 1) {
+          ss.deleteSheet(aba);
+        }
+      });
+      Log.info('Abas criadas:', criadas.join(', '));
+    }
     estruturaOk = true;
     return criadas;
   }
@@ -230,6 +285,8 @@ var Config = (function () {
   return {
     ABA: ABA,
     PADROES: PADROES,
+    planilha: planilha,
+    urlPlanilha: urlPlanilha,
     obter: obter,
     perfil: perfil,
     listar: listar,

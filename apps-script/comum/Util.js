@@ -40,7 +40,7 @@ var Util = (function () {
 
   function fusoHorario() {
     try {
-      return SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone() || Session.getScriptTimeZone();
+      return Config.planilha().getSpreadsheetTimeZone() || Session.getScriptTimeZone();
     } catch (e) {
       return Session.getScriptTimeZone();
     }
@@ -71,6 +71,19 @@ var Util = (function () {
 
   function escaparFormula(texto) {
     return String(texto || '').replace(/"/g, '""');
+  }
+
+  /**
+   * Bloqueio para gravações. getDocumentLock() só existe em script vinculado a
+   * um documento; no app web (script independente) usa o bloqueio do script.
+   */
+  function trava() {
+    return LockService.getDocumentLock() || LockService.getScriptLock();
+  }
+
+  /** Cache compartilhado entre usuários (do documento ou, no app web, do script). */
+  function cacheCompartilhado() {
+    return CacheService.getDocumentCache() || CacheService.getScriptCache();
   }
 
   // ------------------------------------------------------------------
@@ -173,6 +186,8 @@ var Util = (function () {
     emLotes: emLotes,
     celulaSegura: celulaSegura,
     escaparFormula: escaparFormula,
+    trava: trava,
+    cacheCompartilhado: cacheCompartilhado,
     cacheGravar: cacheGravar,
     cacheLer: cacheLer,
     cacheRemover: cacheRemover,

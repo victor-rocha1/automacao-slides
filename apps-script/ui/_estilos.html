@@ -156,5 +156,18 @@
     padding: 8px 16px; border-radius: 6px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; max-width: 80%; }
   #toast.visivel { opacity: 1; }
   .oculto { display: none !important; }
+
+  /* App web: barra de navegação; os botões de fechar a janela não se aplicam. */
+  nav.app-nav {
+    display: flex; align-items: center; gap: 4px; padding: 0 12px; height: 44px; flex: none;
+    background: var(--cor-vinho); color: #fff;
+  }
+  nav.app-nav .app-marca { font-weight: 600; font-size: 15px; margin-right: 16px; }
+  nav.app-nav a {
+    color: #fff; text-decoration: none; padding: 6px 12px; border-radius: var(--raio); opacity: .85;
+  }
+  nav.app-nav a:hover { background: rgba(255, 255, 255, .12); opacity: 1; }
+  nav.app-nav a.ativo { background: rgba(255, 255, 255, .22); opacity: 1; font-weight: 600; }
+  body.modo-app #btn-cancelar, body.modo-app #btn-fechar { display: none; }
   .carregando { color: var(--cor-suave); padding: 20px; text-align: center; }
 </style>

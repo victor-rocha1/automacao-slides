@@ -55,8 +55,8 @@ function abrirConfiguracoes() {
 
 function abrirAbaMusicas() {
   Config.garantirEstrutura();
-  var aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(Biblioteca.ABA);
-  SpreadsheetApp.getActiveSpreadsheet().setActiveSheet(aba);
+  var aba = Config.planilha().getSheetByName(Biblioteca.ABA);
+  Config.planilha().setActiveSheet(aba);
 }
 
 function inicializarPlanilha() {

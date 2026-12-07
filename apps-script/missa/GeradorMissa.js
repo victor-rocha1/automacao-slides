@@ -633,7 +633,7 @@ var GeradorMissa = (function () {
   function estruturaDoModelo(templateId, semCache) {
     var id = templateId || Modelos.obterRegistro('missa').templateId;
     var chaveCache = 'missa:estrutura:v1:' + id + ':' + DriveUtil.ultimaAtualizacao(id);
-    var cache = CacheService.getDocumentCache();
+    var cache = Util.cacheCompartilhado();
     if (!semCache) {
       var emCache = Util.cacheLer(cache, chaveCache);
       if (emCache) return emCache;

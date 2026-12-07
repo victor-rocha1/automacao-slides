@@ -122,7 +122,7 @@
         .then(function () { $('btn-salvar').disabled = false; });
     }
 
-    $('btn-fechar').addEventListener('click', function () { google.script.host.close(); });
+    $('btn-fechar').addEventListener('click', App.fechar);
     $('btn-salvar').addEventListener('click', salvarTudo);
     App.chamar('apiConfigObter').then(function (d) { dados = d; render(); })
       .catch(function (e) { App.limpar($('corpo')).appendChild(h('div', { class: 'aviso erro', text: e.message })); });

@@ -2,7 +2,7 @@
  * Biblioteca — CRUD da aba "Musicas" (uma linha por música).
  *
  *  - leitura em uma única chamada getValues(), índice leve em CacheService;
- *  - gravações sob LockService.getDocumentLock(), com a verificação de
+ *  - gravações sob LockService (Util.trava()), com a verificação de
  *    duplicidade feita DENTRO do bloqueio;
  *  - colunas localizadas pelo nome do cabeçalho (a ordem pode mudar à mão);
  *  - linhas digitadas à mão sem id/hash são completadas automaticamente.
@@ -23,7 +23,7 @@ var Biblioteca = (function () {
 
   function abaMusicas() {
     Config.garantirEstrutura();
-    return SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ABA);
+    return Config.planilha().getSheetByName(ABA);
   }
 
   function perfilDaCategoria(categoria) {
@@ -85,7 +85,7 @@ var Biblioteca = (function () {
       return !r.id || !r.titulo_normalizado || !r.hash_letra || !r.versao;
     });
     if (!pendentes.length) return false;
-    var lock = LockService.getDocumentLock();
+    var lock = Util.trava();
     if (!lock.tryLock(5000)) return false;
     try {
       pendentes.forEach(function (r) {
@@ -104,7 +104,7 @@ var Biblioteca = (function () {
   }
 
   function invalidarCache() {
-    Util.cacheRemover(CacheService.getDocumentCache(), CHAVE_CACHE);
+    Util.cacheRemover(Util.cacheCompartilhado(), CHAVE_CACHE);
   }
 
   /**
@@ -112,7 +112,7 @@ var Biblioteca = (function () {
    * @return {Array<{id, titulo, artista, categoria, status, slides, versao}>}
    */
   function listar() {
-    var cache = CacheService.getDocumentCache();
+    var cache = Util.cacheCompartilhado();
     var emCache = Util.cacheLer(cache, CHAVE_CACHE);
     if (emCache) return emCache;
     var dados = lerTudo();
@@ -216,7 +216,7 @@ var Biblioteca = (function () {
    */
   function cadastrar(dados) {
     var d = validarEntrada(dados);
-    var lock = LockService.getDocumentLock();
+    var lock = Util.trava();
     lock.waitLock(20000);
     try {
       var tudo = lerTudo();
@@ -252,7 +252,7 @@ var Biblioteca = (function () {
   /** Atualiza a letra/divisão de uma música pelo id e incrementa a versão. */
   function atualizar(id, dados) {
     var d = validarEntrada(dados);
-    var lock = LockService.getDocumentLock();
+    var lock = Util.trava();
     lock.waitLock(20000);
     try {
       var tudo = lerTudo();
@@ -286,7 +286,7 @@ var Biblioteca = (function () {
    * @return {{inseridas: number, puladas: Array<{titulo, motivo}>}}
    */
   function inserirEmLote(registros) {
-    var lock = LockService.getDocumentLock();
+    var lock = Util.trava();
     lock.waitLock(30000);
     try {
       var tudo = lerTudo();

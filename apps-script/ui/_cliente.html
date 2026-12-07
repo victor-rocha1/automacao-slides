@@ -177,7 +177,17 @@ var App = (function () {
     }
   }
 
+  /** Janela sobre a planilha: fecha. App web: volta para a página inicial. */
+  function fechar() {
+    if (typeof DADOS !== 'undefined' && DADOS.app) {
+      window.top.location.href = DADOS.urlBase;
+      return;
+    }
+    google.script.host.close();
+  }
+
   return {
+    fechar: fechar,
     chamar: chamar, h: h, $: $, limpar: limpar, chave: chave, hojeIso: hojeIso, dataBr: dataBr,
     salvarEstado: salvarEstado, lerEstado: lerEstado, removerEstado: removerEstado,
     toast: toast, mostrarPainel: mostrarPainel, Progresso: Progresso, gerarEmLotes: gerarEmLotes
@@ -464,5 +474,33 @@ var Cadastro = (function () {
   }
 
   return { abrir: abrir };
+})();
+
+/**
+ * Navegação do app web: barra no topo com as páginas do sistema. Nas janelas
+ * abertas pela planilha (DADOS.app ausente) nada muda.
+ */
+(function () {
+  'use strict';
+  if (typeof DADOS === 'undefined' || !DADOS.app) return;
+  document.body.classList.add('modo-app');
+  var paginas = [
+    ['louvor', 'Noite de Louvor'],
+    ['missa', 'Missa'],
+    ['cadastro', 'Cadastrar música'],
+    ['config', 'Configurações']
+  ];
+  var nav = App.h('nav', { class: 'app-nav', 'aria-label': 'Páginas' },
+    App.h('span', { class: 'app-marca', text: '⛪ Apresentações' }),
+    paginas.map(function (p) {
+      return App.h('a', {
+        href: DADOS.urlBase + (p[0] === 'louvor' ? '' : '?pagina=' + p[0]),
+        target: '_top',
+        class: p[0] === DADOS.pagina ? 'ativo' : null,
+        'aria-current': p[0] === DADOS.pagina ? 'page' : null,
+        text: p[1]
+      });
+    }));
+  document.body.insertBefore(nav, document.body.firstChild);
 })();
 </script>

@@ -235,7 +235,7 @@
           App.toast('“' + m.titulo + '” entrou no fim da seleção.');
         },
         aoCancelar: function () {
-          if (modoCadastro) google.script.host.close();
+          if (modoCadastro) App.fechar();
           else App.mostrarPainel('painel-selecao');
         }
       });
@@ -305,12 +305,12 @@
     $('busca').addEventListener('input', function () { estado.busca = this.value; salvar(); renderBiblioteca(); });
     $('filtro-categoria').addEventListener('change', function () { estado.categoria = this.value; salvar(); renderBiblioteca(); });
     $('btn-nova').addEventListener('click', function () { abrirCadastro(estado.busca); });
-    $('btn-cancelar').addEventListener('click', function () { google.script.host.close(); });
+    $('btn-cancelar').addEventListener('click', App.fechar);
     $('btn-previa').addEventListener('click', previa);
     $('btn-gerar').addEventListener('click', gerar);
     $('btn-voltar-previa').addEventListener('click', function () { App.mostrarPainel('painel-selecao'); });
     $('btn-gerar-previa').addEventListener('click', gerar);
-    $('btn-fechar').addEventListener('click', function () { google.script.host.close(); });
+    $('btn-fechar').addEventListener('click', App.fechar);
     $('btn-nova-apresentacao').addEventListener('click', function () {
       estado.selecao = [];
       estado.titulo = '';

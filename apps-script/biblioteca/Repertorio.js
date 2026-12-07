@@ -10,7 +10,7 @@ var Repertorio = (function () {
 
   function abaRepertorios() {
     Config.garantirEstrutura();
-    return SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ABA);
+    return Config.planilha().getSheetByName(ABA);
   }
 
   /**
@@ -21,7 +21,7 @@ var Repertorio = (function () {
     var id = Util.gerarId('rep');
     var itens = JSON.stringify(registro.itens || []);
     if (itens.length > 45000) itens = itens.slice(0, 45000);
-    var lock = LockService.getDocumentLock();
+    var lock = Util.trava();
     lock.waitLock(20000);
     try {
       var aba = abaRepertorios();
